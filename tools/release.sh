@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the release files into firmware/: the update image, the first-install image, their SHA-256
-# hashes and the signed manifest. Needs ESP-IDF 5.5.6 loaded and the private signing key:
+# hashes and the signed manifest. Needs ESP-IDF 6.1.1 loaded and the private signing key:
 #   POLIBOT_SIGNING_KEY=/path/to/key.pem tools/release.sh "What changed, in one line"
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -13,7 +13,7 @@ openssl pkey -in "$KEY" -pubout | cmp -s - "$PUB" || { echo "The key does not be
 B="$(mktemp -d)"
 trap 'rm -rf "$B"' EXIT
 idf.py -C polibot_native -B "$B" -DSDKCONFIG="$B/sdkconfig" -DIDF_TARGET=esp32s3 build
-(cd "$B" && python -m esptool --chip esp32s3 merge_bin -o full.bin @flash_args)
+(cd "$B" && python -m esptool --chip esp32s3 merge-bin -o full.bin @flash_args)
 
 UPDATE="polibot-$VERSION-update.bin"
 FULL="polibot-$VERSION-full.bin"

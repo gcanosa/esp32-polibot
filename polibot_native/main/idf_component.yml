@@ -1,0 +1,3 @@
+## Components that are no longer part of ESP-IDF (since 6.0). Exact versions: a release must not change by itself.
+dependencies:
+  espressif/cjson: "1.7.19~2"

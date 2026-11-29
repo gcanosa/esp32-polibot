@@ -3,7 +3,7 @@
 #include <esp_random.h>
 #include <esp_timer.h>
 #include <esp_log.h>
-#include <mbedtls/sha256.h>
+#include <psa/crypto.h>
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -117,7 +117,9 @@ std::string SecurityManager::generate_salt(size_t hex_len) {
 
 std::string SecurityManager::compute_sha256_hex(const std::string& input) {
     uint8_t hash[32];
-    mbedtls_sha256((const unsigned char*)input.data(), input.size(), hash, 0);
+    size_t length = 0;
+    // "" if it cannot be computed, which verify_password never accepts
+    if (psa_hash_compute(PSA_ALG_SHA_256, reinterpret_cast<const uint8_t*>(input.data()), input.size(), hash, sizeof(hash), &length) != PSA_SUCCESS) return "";
 
     std::ostringstream oss;
     for (int i = 0; i < 32; i++) {
@@ -140,7 +142,7 @@ bool SecurityManager::verify_password(const std::string& password, const std::st
     std::string h2 = expected_hash;
     std::transform(h1.begin(), h1.end(), h1.begin(), ::tolower);
     std::transform(h2.begin(), h2.end(), h2.begin(), ::tolower);
-    return (h1 == h2);
+    return !h1.empty() && h1 == h2;
 }
 
 UserAccount* SecurityManager::find_user_by_name_locked(const std::string& username) {

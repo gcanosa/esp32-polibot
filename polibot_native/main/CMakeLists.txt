@@ -93,9 +93,9 @@ idf_component_register(
         esp_http_server
         nvs_flash
         mbedtls
-        json
         spiffs
-        driver
+        esp_driver_rmt
+        esp_driver_tsens
         esp_timer
         lwip
         esp-tls

@@ -37,7 +37,7 @@ CONFIG_LWIP_SO_RCVBUF=y
 CONFIG_LWIP_TCP_MSS=1436
 CONFIG_LWIP_TCP_SND_BUF_DEFAULT=5744
 CONFIG_LWIP_TCP_WND_DEFAULT=5744
-# The TCP/IP task uses about 1 KB more stack since ESP-IDF 5.5 (the default is 3072)
+# Room to spare for the TCP/IP task (the default is 3072): its stack use differs between ESP-IDF versions
 CONFIG_LWIP_TCPIP_TASK_STACK_SIZE=4096
 
 # Web Server Limits
@@ -48,6 +48,9 @@ CONFIG_HTTPD_MAX_URI_LEN=512
 # Only applies when no verification option is set; OTA downloads always verify.
 CONFIG_ESP_TLS_INSECURE=y
 CONFIG_ESP_TLS_SKIP_SERVER_CERT_VERIFY=y
+# "Update From URL" also takes an http:// address, such as a computer on the same network (ESP-IDF 6
+# refuses it otherwise). HTTPS downloads still verify the server, and signed releases are checked by hash.
+CONFIG_ESP_HTTPS_OTA_ALLOW_HTTP=y
 
 # Hardware Acceleration
 CONFIG_MBEDTLS_HARDWARE_SHA=y

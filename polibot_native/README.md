@@ -163,12 +163,12 @@ brew install cmake ninja dfu-util ccache
 ```
 
 ### Install the ESP-IDF Toolchain (One-Time Setup)
-Create an `esp` folder in your home directory and clone ESP-IDF v5.5 (6.x is not supported yet):
+Create an `esp` folder in your home directory and clone ESP-IDF v6.1 (it needs Python 3.10 or newer, and the first build downloads the cJSON component):
 
 ```bash
 mkdir -p ~/esp
 cd ~/esp
-git clone --recursive https://github.com/espressif/esp-idf.git -b v5.5.6
+git clone --recursive https://github.com/espressif/esp-idf.git -b v6.1.1
 cd esp-idf
 ./install.sh esp32s3
 ```
@@ -417,7 +417,7 @@ The version number lives in `version.txt`. For each release: change it, add an e
 
 ```text
 /ctcp PoliBOT VERSION
-PoliBOT v0.2.1 - Running on ESP32-S3 (2 cores @ 240 MHz, 16 MB flash) - ESP-IDF v5.5.6
+PoliBOT v0.2.1 - Running on ESP32-S3 (2 cores @ 240 MHz, 16 MB flash) - ESP-IDF v6.1.1
 ```
 
 ---

@@ -7,7 +7,7 @@
 #include <esp_http_client.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
-#include <mbedtls/sha256.h>
+#include <psa/crypto.h>
 #include <algorithm>
 #include <cstring>
 #include <vector>
@@ -210,15 +210,15 @@ static bool downloaded_as_expected(const ImageCheck& expected, int length) {
     if (!part || length < 0 || static_cast<size_t>(length) != expected.size || expected.size > part->size) return false;
     std::vector<unsigned char> block(4096);
     unsigned char hash[32];
-    mbedtls_sha256_context sha;
-    mbedtls_sha256_init(&sha);
-    bool ok = mbedtls_sha256_starts(&sha, 0) == 0;
+    psa_hash_operation_t sha = PSA_HASH_OPERATION_INIT;
+    bool ok = psa_hash_setup(&sha, PSA_ALG_SHA_256) == PSA_SUCCESS;
     for (size_t at = 0; ok && at < expected.size; at += block.size()) {
         const size_t n = std::min(block.size(), expected.size - at);
-        ok = esp_partition_read(part, at, block.data(), n) == ESP_OK && mbedtls_sha256_update(&sha, block.data(), n) == 0;
+        ok = esp_partition_read(part, at, block.data(), n) == ESP_OK && psa_hash_update(&sha, block.data(), n) == PSA_SUCCESS;
     }
-    ok = ok && mbedtls_sha256_finish(&sha, hash) == 0;
-    mbedtls_sha256_free(&sha);
+    size_t digest = 0;
+    ok = ok && psa_hash_finish(&sha, hash, sizeof(hash), &digest) == PSA_SUCCESS;
+    psa_hash_abort(&sha); // frees what a failure left; nothing to do after a finish
     char text[65];
     for (int i = 0; ok && i < 32; i++) snprintf(text + 2 * i, 3, "%02x", hash[i]);
     return ok && expected.sha256 == text;

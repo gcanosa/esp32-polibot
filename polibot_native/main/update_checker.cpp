@@ -11,7 +11,7 @@
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <mbedtls/pk.h>
-#include <mbedtls/sha256.h>
+#include <psa/crypto.h>
 
 UpdateChecker g_updates;
 
@@ -62,7 +62,8 @@ bool fetch(const std::string& url, size_t limit, std::string& out, std::string& 
 
 bool signed_by_the_project(const std::string& data, const std::string& signature) {
     unsigned char hash[32];
-    mbedtls_sha256(reinterpret_cast<const unsigned char*>(data.data()), data.size(), hash, 0);
+    size_t length = 0;
+    if (psa_hash_compute(PSA_ALG_SHA_256, reinterpret_cast<const uint8_t*>(data.data()), data.size(), hash, sizeof(hash), &length) != PSA_SUCCESS) return false;
     mbedtls_pk_context key;
     mbedtls_pk_init(&key);
     const bool genuine =
