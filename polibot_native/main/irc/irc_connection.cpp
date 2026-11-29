@@ -145,6 +145,8 @@ void IRCClient::close_connection() {
     netsplit_.clear();
     support_ = ServerSupport();
     bot_letter_.clear();
+    monitor_ = false;
+    monitored_.clear();
     bot_listed_ = bot_mode_set_ = bot_mode_refused_ = false;
     commands_.clear();
     cap_account_tag_ = cap_account_notify_ = false;

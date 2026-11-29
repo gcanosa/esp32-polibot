@@ -181,7 +181,7 @@ function renderChannelsUI() {
             `<button class="btn btn-primary btn-sm" data-icon="unlock" data-act="unlock">Unlock</button>` :
             `<button class="btn btn-red btn-sm" data-icon="lock" data-act="lock">Lockdown (+mi)</button>`
           }
-          <button class="btn btn-sm" data-icon="users" data-act="members">Members &amp; Bans</button>
+          <button class="btn btn-sm" data-icon="users" data-act="members">Members &amp; Access</button>
           <button class="btn btn-sm" data-icon="zap" data-act="sync">Sync +l</button>
           <button class="btn btn-red btn-sm ch-remove" data-icon="trash" data-act="remove">Remove</button>
         </div>
@@ -274,7 +274,6 @@ function renderChannelsUI() {
       </div>
 
       <button class="btn btn-primary" style="margin-top:6px;" data-icon="save" data-act="save">Save ${esc(ch)} Settings</button>
-      <div class="access"></div>
     `;
     const on = (act, handler) => card.querySelector(`[data-act="${act}"]`)?.addEventListener('click', handler);
     on('lock', () => triggerLockdown(net.name, ch));
@@ -283,7 +282,6 @@ function renderChannelsUI() {
     on('remove', () => removeChannel(net.name, ch));
     on('members', () => openChannel(net.name, ch));
     on('save', () => saveSingleChannelConfig(net.name, ch, setting));
-    renderAccess(card.querySelector('.access'), net.name, ch);
     container.appendChild(card);
   }));
 }

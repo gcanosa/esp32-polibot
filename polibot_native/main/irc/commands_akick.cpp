@@ -9,7 +9,7 @@ bool IRCClient::akick_command(Command& c) {
 
     // "*" or nothing in private means every channel
     std::string ch;
-    if (!args.empty() && (args[0] == "*" || args[0][0] == '#')) {
+    if (!args.empty() && (args[0] == "*" || args[0][0] == '#' || args[0][0] == '&')) {
         if (args[0] != "*") ch = args[0];
         args.erase(args.begin());
     } else if (!c.is_pm && !c.target.empty() && c.target[0] == '#') {

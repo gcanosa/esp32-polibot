@@ -1,4 +1,4 @@
-// One channel's members, bans and mutes, asked for only while its dialog is open
+// One channel's window: members, bans and mutes, and its lists (panel_access.js). Asked for only while open.
 let openedChannel = null; // { network, channel }
 let channelData = null;
 
@@ -14,11 +14,21 @@ function openChannel(network, channel) {
   openedChannel = { network, channel };
   channelData = null;
   document.getElementById('channel-title').innerText = channel;
-  document.getElementById('member-search').value = '';
+  ['member-search', 'mask-text', 'mask-extra', 'access-who'].forEach(id => document.getElementById(id).value = '');
   channelMessage('');
+  showChannelTab('members');
   renderChannel();
   channelDialog().showModal();
   loadChannel();
+}
+
+function showChannelTab(name) {
+  document.querySelectorAll('#channel-tabs button').forEach(button => {
+    const chosen = button.dataset.tab === name;
+    button.classList.toggle('btn-primary', chosen);
+    button.setAttribute('aria-pressed', chosen);
+    document.getElementById(`channel-${button.dataset.tab}`).hidden = !chosen;
+  });
 }
 
 // The answer, or null once what went wrong has been shown
@@ -39,13 +49,34 @@ async function loadChannel() {
   }
 }
 
+// Now, and again once the server has answered
+function reloadChannel() {
+  loadChannel();
+  setTimeout(loadChannel, 1500);
+}
+
+// The same commands as on IRC, so the same permissions apply
+async function channelCommand(line) {
+  const data = await channelRequest({ action: 'send_irc', cmd: line });
+  if (!data) return false;
+  channelMessage(data.message || 'Sent.');
+  reloadChannel();
+  return true;
+}
+
 function renderChannel() {
   const d = channelData;
   document.getElementById('channel-info').innerText = !d ? 'Loading…'
     : !d.joined ? `The bot is not in this channel (${openedChannel.network}).`
     : `${openedChannel.network} · ${d.members.length} present · the bot is ${d.op === 1 ? 'an operator' : 'not an operator'}${d.topic ? ' · Topic: ' + d.topic : ''}`;
+  // the lists are for administrators
+  document.querySelector('#channel-tabs [data-tab="lists"]').hidden = !d?.admin;
+  document.getElementById('akick-section').hidden = !d?.admin;
+  renderMaskKinds();
   renderBans();
   renderMembers();
+  renderAccess();
+  renderChannelAkicks();
 }
 
 const timeLeft = s => s === 0 ? 'Until lifted' : s < 0 ? 'Timed'
@@ -72,6 +103,66 @@ async function liftBan(ban) {
   loadChannel();
 }
 
+// Moderators mute; bans and the auto-kick list are for administrators
+function renderMaskKinds() {
+  const select = document.getElementById('mask-kind');
+  const kinds = [...(channelData?.admin ? [['ban', 'Ban']] : []), ['quiet', 'Mute'], ...(channelData?.admin ? [['akick', 'Auto-Kick']] : [])];
+  const chosen = select.value;
+  select.innerHTML = kinds.map(([value, label]) => `<option value="${value}">${label}</option>`).join('');
+  if (kinds.some(([value]) => value === chosen)) select.value = chosen;
+  maskKindChanged();
+}
+
+function maskKindChanged() {
+  document.getElementById('mask-extra').placeholder = document.getElementById('mask-kind').value === 'akick'
+    ? 'reason (may be empty)' : 'time: 30m, 2h, 7d (empty: the usual)';
+}
+
+const validTime = text => /^\d{1,8}[smhd]$/i.test(text);
+
+async function addMask() {
+  const field = id => document.getElementById(id);
+  const kind = field('mask-kind').value;
+  const mask = field('mask-text').value.trim();
+  const extra = field('mask-extra').value.trim();
+  if (!mask) return;
+  if (/\s/.test(mask) || !/[^*?!@.~]/.test(mask)) return channelMessage('The mask must name a nick or a host, without spaces.');
+  if (kind !== 'akick' && extra && !validTime(extra)) return channelMessage('Give a time such as 30m, 2h or 7d, or leave it empty.');
+  const line = kind === 'akick' ? `!akick ${openedChannel.channel} add ${mask}` : `!${kind} ${openedChannel.channel} ${mask}`;
+  if (!await channelCommand(extra ? `${line} ${extra}` : line)) return;
+  field('mask-text').value = field('mask-extra').value = '';
+  if (kind === 'akick') refreshAkicks();
+}
+
+// What a list entry stores for somebody here: the services account, which follows them, else the hostmask
+const entryFor = m => m.account ? `account:${m.account}` : `*!${m.host}`;
+
+// The positions of this member's entries in one list
+const entriesOf = (m, mode) => (m.auto || []).filter(i => channelData.access[i].mode === mode);
+
+// value, label; the menu of one member
+function memberActions(m) {
+  const d = channelData;
+  const toggle = (mode, give, take, label) => m.modes.includes(mode) ? [take, `Remove ${label}`] : [give, `Give ${label}`];
+  const now = [toggle('o', 'op', 'deop', 'op'), ...(d.halfop ? [toggle('h', 'half', 'dehalf', 'half-op')] : []),
+    toggle('v', 'voice', 'devoice', 'voice'), ['quiet', 'Mute…'], ['kick', 'Kick…'], ...(d.admin ? [['kickban', 'Ban and kick…']] : [])];
+  // the lists need the person's host, which may not be known yet
+  const always = !d.admin || !m.host ? [] : [
+    ...offeredLists().map(([mode, title]) => entriesOf(m, mode).length ? [`remove:${mode}`, `Remove from ${title}`] : [`add:${mode}`, `Add to ${title}`]),
+    m.akick?.length ? ['akick-del', 'Remove from Auto-Kick'] : ['akick-add', 'Add to Auto-Kick…']];
+  const group = (label, items) => items.length
+    ? `<optgroup label="${label}">${items.map(([value, text]) => `<option value="${value}">${text}</option>`).join('')}</optgroup>` : '';
+  return '<option value="">Actions…</option>' + group('Now', now) + group('Every time they join', always);
+}
+
+// Why this member gets something, or is removed, without anybody asking
+function automaticPills(m) {
+  const listed = (m.auto || []).map(i => channelData.access[i])
+    .map(e => `<span class="pill pill-purple">${listOf(e.mode)[1]}: ${esc(e.who)}</span>`);
+  if (m.admin_op) listed.push('<span class="pill pill-purple">Auto-Op: administrator of the bot</span>');
+  return [...listed, ...(m.akick || []).map(i => `<span class="pill pill-red">Auto-Kick: ${esc(channelData.akicks[i].mask)}</span>`)].join(' ');
+}
+
 // ponytail: no paging; a very large channel is slow to draw, add it if that matters
 function renderMembers() {
   const query = document.getElementById('member-search').value.trim().toLowerCase();
@@ -80,35 +171,53 @@ function renderMembers() {
     const at = RANKS.findIndex(([mode]) => m.modes.includes(mode));
     return at < 0 ? RANKS.length : at;
   };
-  const shown = all.filter(m => `${m.nick} ${m.host}`.toLowerCase().includes(query)).sort((a, b) => rank(a) - rank(b) || a.nick.localeCompare(b.nick));
-  const act = (i, command, label, red = false) => `<button type="button" class="btn btn-sm${red ? ' btn-red' : ''}" data-member="${i}" data-do="${command}">${label}</button>`;
+  const shown = all.filter(m => `${m.nick} ${m.account || ''} ${m.host}`.toLowerCase().includes(query))
+    .sort((a, b) => rank(a) - rank(b) || a.nick.localeCompare(b.nick));
   const rows = document.getElementById('member-rows');
   rows.innerHTML = shown.map((m, i) => `<tr>
-    <td><strong>${esc(m.nick)}</strong></td>
-    <td data-label="Status">${RANKS.filter(([mode]) => m.modes.includes(mode)).map(([, name]) => `<span class="pill pill-green">${name}</span>`).join('') || '—'}</td>
+    <td><strong>${esc(m.nick)}</strong>${m.account ? ` <span class="pill pill-green" title="Signed in to services">${esc(m.account)}</span>` : ''}</td>
+    <td data-label="Status">${RANKS.filter(([mode]) => m.modes.includes(mode)).map(([, name]) => `<span class="pill pill-green">${name}</span>`).join('') || '—'} ${automaticPills(m)}</td>
     <td data-label="Host"><code>${esc(m.host) || '—'}</code></td>
-    <td class="row-actions">
-      ${m.modes.includes('o') ? act(i, 'deop', 'Deop') : act(i, 'op', 'Op')}
-      ${m.modes.includes('v') ? act(i, 'devoice', 'Devoice') : act(i, 'voice', 'Voice')}
-      ${act(i, 'kick', 'Kick', true)}
-      ${act(i, 'kickban', 'Ban', true)}
-    </td>
+    <td class="row-actions">${m.nick === channelData.me ? 'This bot'
+      : `<select class="form-control" data-member="${i}" aria-label="Actions for ${esc(m.nick)}">${memberActions(m)}</select>`}</td>
   </tr>`).join('') || `<tr><td colspan="4">${channelData ? 'Nobody to show.' : 'Loading…'}</td></tr>`;
-  rows.querySelectorAll('button[data-do]').forEach(button => button.addEventListener('click',
-    () => memberAction(button.dataset.do, shown[button.dataset.member].nick)));
+  rows.querySelectorAll('select[data-member]').forEach(select => select.addEventListener('change', () => {
+    const action = select.value;
+    select.value = '';
+    memberAction(action, shown[select.dataset.member]);
+  }));
   document.getElementById('member-count').innerText = channelData ? `${shown.length} of ${all.length} members` : '';
 }
 
-// The same commands as on IRC, so the same permissions apply
-async function memberAction(command, nick) {
-  let line = `!${command} ${openedChannel.channel} ${nick}`;
-  if (command === 'kick' || command === 'kickban') {
-    const reason = prompt(`${command === 'kick' ? 'Kick' : 'Ban and kick'} ${nick} from ${openedChannel.channel}. Reason (may be empty):`, '');
+async function memberAction(action, m) {
+  const { channel } = openedChannel;
+  const [verb, mode] = action.split(':');
+  if (verb === 'add') {
+    const stored = m.account ? `services account ${m.account}`
+      : `hostmask *!${m.host}\n(the bot has not seen them signed in to services)`;
+    if (!confirm(`Add ${m.nick} to the ${listOf(mode)[1]} list of ${channel}?\nStored as: ${stored}`)) return;
+    if (await changeAccess('access_add', mode, entryFor(m), m.nick)) reloadChannel();
+  } else if (verb === 'remove') {
+    await removeAccess(entriesOf(m, mode));
+  } else if (verb === 'akick-add') {
+    const reason = prompt(`Add ${m.nick} to the auto-kick list of ${channel}: they are banned and kicked now and whenever they join. Reason (may be empty):`, '');
     if (reason === null) return;
-    if (reason.trim()) line += ' ' + reason.trim();
+    if (await channelCommand(`!akick ${channel} add ${m.nick} ${reason.trim()}`)) refreshAkicks();
+  } else if (verb === 'akick-del') {
+    await removeAkicks(m.akick.map(i => channelData.akicks[i]));
+  } else if (verb) {
+    let line = `!${verb} ${channel} ${m.nick}`;
+    if (verb === 'quiet' || verb === 'kickban') {
+      const time = prompt(`${verb === 'quiet' ? 'Mute' : 'Ban'} ${m.nick} for how long? e.g. 30m, 2h, 7d (empty: the usual time)`, '');
+      if (time === null) return;
+      if (time.trim() && !validTime(time.trim())) return channelMessage('Give a time such as 30m, 2h or 7d, or leave it empty.');
+      if (time.trim()) line += ' ' + time.trim();
+    }
+    if (verb === 'kick' || verb === 'kickban') {
+      const reason = prompt(`${verb === 'kick' ? 'Kick' : 'Ban and kick'} ${m.nick} from ${channel}. Reason (may be empty):`, '');
+      if (reason === null) return;
+      if (reason.trim()) line += ' ' + reason.trim();
+    }
+    await channelCommand(line);
   }
-  const data = await channelRequest({ action: 'send_irc', cmd: line });
-  if (!data) return;
-  channelMessage(data.message || 'Sent.');
-  setTimeout(loadChannel, 1500); // once the server has answered
 }

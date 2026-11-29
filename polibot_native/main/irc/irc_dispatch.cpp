@@ -80,7 +80,7 @@ void IRCClient::process_raw_line(const std::string& raw_line) {
         return;
     }
 
-    if (!registered_ && capability_command(command, args, trailing)) return;
+    if ((!registered_ || command == "CAP") && capability_command(command, args, trailing)) return;
 
     // before anything is judged: who is the sender signed in as?
     if (cap_account_tag_ && prefix.find('!') != std::string::npos && (command == "PRIVMSG" || command == "NOTICE" || command == "JOIN")) {

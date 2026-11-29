@@ -682,19 +682,57 @@
   <div class="btn-row" style="margin-bottom: 14px;">
     <button type="button" class="btn" data-icon="refresh" onclick="loadChannel()">Refresh</button>
   </div>
-  <h3 style="margin-bottom: 4px;">Bans and Mutes</h3>
-  <p class="hint">The ones the bot has set here.</p>
-  <table class="data-table">
-    <thead><tr><th>Mode</th><th>Set Against</th><th>Time Left</th><th>Actions</th></tr></thead>
-    <tbody id="ban-rows"></tbody>
-  </table>
-  <h3 style="margin: 18px 0 8px;">Members</h3>
-  <input type="search" id="member-search" class="form-control" placeholder="Search nickname or host" aria-label="Search members" style="margin-bottom: 10px;" oninput="renderMembers()">
-  <table class="data-table">
-    <thead><tr><th>Nickname</th><th>Status</th><th>Host</th><th>Actions</th></tr></thead>
-    <tbody id="member-rows"></tbody>
-  </table>
-  <p id="member-count" class="hint"></p>
+  <div class="btn-row" id="channel-tabs" style="margin-bottom: 14px;">
+    <button type="button" class="btn" data-icon="users" data-tab="members" onclick="showChannelTab('members')">Members</button>
+    <button type="button" class="btn" data-icon="shield" data-tab="bans" onclick="showChannelTab('bans')">Bans &amp; Mutes</button>
+    <button type="button" class="btn" data-icon="key" data-tab="lists" onclick="showChannelTab('lists')">Access Lists</button>
+  </div>
+
+  <section id="channel-members">
+    <input type="search" id="member-search" class="form-control" placeholder="Search nickname, account or host" aria-label="Search members" style="margin-bottom: 10px;" oninput="renderMembers()">
+    <table class="data-table">
+      <thead><tr><th>Nickname</th><th>Status</th><th>Host</th><th>Actions</th></tr></thead>
+      <tbody id="member-rows"></tbody>
+    </table>
+    <p id="member-count" class="hint"></p>
+  </section>
+
+  <section id="channel-bans" hidden>
+    <div class="console-input-row" style="margin: 0 0 12px;">
+      <select id="mask-kind" class="form-control" style="width:auto;" aria-label="What to set" onchange="maskKindChanged()"></select>
+      <input type="text" id="mask-text" class="form-control" maxlength="95" placeholder="nick or nick!user@host" aria-label="Nickname or mask" autocomplete="off">
+      <input type="text" id="mask-extra" class="form-control" maxlength="200" aria-label="Time or reason" autocomplete="off">
+      <button type="button" class="btn btn-primary" data-icon="plus" onclick="addMask()">Add</button>
+    </div>
+    <p class="hint">Bans and mutes the bot has set here.</p>
+    <table class="data-table">
+      <thead><tr><th>Mode</th><th>Set Against</th><th>Time Left</th><th>Actions</th></tr></thead>
+      <tbody id="ban-rows"></tbody>
+    </table>
+    <div id="akick-section">
+      <h3 style="margin: 18px 0 4px;">Auto-Kick</h3>
+      <p class="hint">Banned and kicked on sight, here or in every channel. Staff are spared.</p>
+      <table class="data-table">
+        <thead><tr><th>Mask</th><th>Where</th><th>Reason</th><th>Actions</th></tr></thead>
+        <tbody id="channel-akick-rows"></tbody>
+      </table>
+    </div>
+  </section>
+
+  <section id="channel-lists" hidden>
+    <p class="hint">Who gets operator, half-operator or voice by themselves, in this channel only. Enter a hostmask
+      (<code>*!*@host.example</code>), a services account (<code>alice</code>), an account of this bot (<code>user:alice</code>),
+      or the nickname of somebody there: it is stored as their account, else their hostmask. A nickname alone never counts.</p>
+    <div class="console-input-row" style="margin: 0 0 12px;">
+      <select id="access-mode" class="form-control" style="width:auto;" aria-label="List"></select>
+      <input type="text" id="access-who" class="form-control" maxlength="95" placeholder="account, hostmask or nick" aria-label="Who to add" autocomplete="off" onkeydown="if (event.key === 'Enter') addAccess()">
+      <button type="button" class="btn btn-primary" data-icon="plus" onclick="addAccess()">Add</button>
+    </div>
+    <table class="data-table">
+      <thead><tr><th>List</th><th>Who</th><th>Here Now</th><th>Actions</th></tr></thead>
+      <tbody id="access-rows"></tbody>
+    </table>
+  </section>
 </dialog>
 
 <div id="toast" class="alert-toast">Saved!</div>

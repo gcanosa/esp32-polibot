@@ -216,6 +216,8 @@ static void access_lists() {
     assert(list.modes_for("net", "#b", "x!y@staff.example", "carol", "bob") == 0 && list.modes_for("two", "#a", "x!y@staff.example", "carol", "bob") == 0);
     assert(list.modes_for("net", "#a", "x!y@staff.example", "carol", "bob") == (AUTO_OP | AUTO_HALFOP | AUTO_VOICE));
     assert((list.list("net", "#a", 'v') == std::vector<std::string>{"carol"}));
+    assert(access_means("*!*@h", "a!b@h", "", "") && access_means("user:Bob", "a!b@h", "", "bob") && access_means("Carol", "a!b@h", "carol", ""));
+    assert(!access_means("carol", "carol!c@h", "", "carol")); // neither a nickname nor an account of the bot is a services account
     assert(list.remove("net", "#a", 'v', "CAROL") && !list.remove("net", "#a", 'v', "carol") && !list.remove("net", "#a", 'o', "user:Bob"));
     for (size_t i = 0; i < AccessList::MAX + 5; i++) list.add("net", "#full", 'v', "n" + std::to_string(i));
     assert(list.all().size() == AccessList::MAX && !list.add("net", "#full", 'v', "more") && list.add("net", "#full", 'v', "n1"));

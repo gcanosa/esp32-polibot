@@ -1,19 +1,79 @@
-// Who is in a channel, what the bot has banned or muted there, and lifting it
+// Who is in a channel, what the bot has banned or muted there (and lifting it), and who is listed
 #include "web_server.h"
+#include "access_list.h"
 #include "bot_memory.h"
+#include "irc_masks.h"
 #include <algorithm>
+#include <strings.h>
+
+namespace {
+
+struct Listed {
+    std::vector<std::string> who, masks; // of the list entries and the auto-kick entries, in the order sent
+    bool op_admins = false;
+};
+
+// The channel's list entries and auto-kick entries, for those who may change them
+Listed add_lists(cJSON* res, const std::string& network, const std::string& channel) {
+    Listed listed;
+    cJSON* access = cJSON_AddArrayToObject(res, "access");
+    for (char mode : {'o', 'h', 'v'}) {
+        const char letter[2] = {mode, '\0'};
+        for (const auto& who : g_guardian.access_entries(network, channel, mode)) {
+            cJSON* item = cJSON_CreateObject();
+            cJSON_AddStringToObject(item, "mode", letter);
+            cJSON_AddStringToObject(item, "who", who.c_str());
+            cJSON_AddItemToArray(access, item);
+            listed.who.push_back(who);
+        }
+    }
+    cJSON* akicks = cJSON_AddArrayToObject(res, "akicks");
+    for (const auto& a : g_guardian.get_akicks()) {
+        if ((!a.network.empty() && strcasecmp(a.network.c_str(), network.c_str())) ||
+            (!a.channel.empty() && strcasecmp(a.channel.c_str(), channel.c_str()))) continue;
+        cJSON* item = cJSON_CreateObject();
+        cJSON_AddStringToObject(item, "mask", a.mask.c_str());
+        cJSON_AddStringToObject(item, "channel", a.channel.c_str()); // "" = all channels
+        cJSON_AddStringToObject(item, "reason", a.reason.c_str());
+        cJSON_AddItemToArray(akicks, item);
+        listed.masks.push_back(a.mask);
+    }
+    listed.op_admins = g_guardian.auto_modes(network, channel).admins;
+    return listed;
+}
+
+// Which of them mean this member, by position
+void add_matches(cJSON* item, const Listed& listed, const std::string& hostmask, const Identity& who) {
+    cJSON* matches = cJSON_AddArrayToObject(item, "auto");
+    for (size_t i = 0; i < listed.who.size(); i++) {
+        if (access_means(listed.who[i], hostmask, who.account, who.user)) cJSON_AddItemToArray(matches, cJSON_CreateNumber(i));
+    }
+    if (listed.op_admins && who.level >= get_role_level("admin")) cJSON_AddTrueToObject(item, "admin_op");
+    if (who.level >= get_role_level("mod")) return; // staff are never auto-kicked
+    cJSON* kicks = cJSON_AddArrayToObject(item, "akick");
+    for (size_t i = 0; i < listed.masks.size(); i++) {
+        if (wildcard_match(listed.masks[i], hostmask)) cJSON_AddItemToArray(kicks, cJSON_CreateNumber(i));
+    }
+}
+
+} // namespace
 
 // {"action": "channel_view", "network", "channel"}, asked only while the panel shows a channel
-esp_err_t WebServer::channel_view(httpd_req_t* req, IRCClient& client, const std::string& channel) {
+esp_err_t WebServer::channel_view(httpd_req_t* req, IRCClient& client, const std::string& channel, bool admin) {
     PsramVector<Member> members;
     int op = -1;
     std::string topic;
-    const bool joined = client.channel_snapshot(channel, members, op, topic);
+    bool halfops = false;
+    const bool joined = client.channel_snapshot(channel, members, op, topic, halfops);
 
     cJSON* res = cJSON_CreateObject();
     cJSON_AddBoolToObject(res, "joined", joined);
     cJSON_AddNumberToObject(res, "op", op);
     cJSON_AddStringToObject(res, "topic", topic.c_str());
+    cJSON_AddStringToObject(res, "me", client.current_nick().c_str());
+    cJSON_AddBoolToObject(res, "halfop", halfops);
+    cJSON_AddBoolToObject(res, "admin", admin);
+    const Listed listed = admin ? add_lists(res, client.name(), channel) : Listed();
     cJSON* list = cJSON_AddArrayToObject(res, "members");
     for (const auto& m : members) {
         cJSON* item = cJSON_CreateObject();
@@ -21,6 +81,11 @@ esp_err_t WebServer::channel_view(httpd_req_t* req, IRCClient& client, const std
         cJSON_AddStringToObject(item, "modes", m.modes);
         cJSON_AddStringToObject(item, "host", m.userhost);
         cJSON_AddItemToArray(list, item);
+        if (!m.userhost[0]) continue; // nothing more is known yet
+        const std::string hostmask = std::string(m.nick) + "!" + m.userhost;
+        const Identity who = g_security_mgr.identify(client.name(), m.nick, hostmask, channel);
+        if (!who.account.empty()) cJSON_AddStringToObject(item, "account", who.account.c_str());
+        if (admin) add_matches(item, listed, hostmask, who);
     }
     cJSON* bans = cJSON_AddArrayToObject(res, "bans");
     const Clock now = bot_clock();

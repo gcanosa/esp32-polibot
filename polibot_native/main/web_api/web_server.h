@@ -45,7 +45,7 @@ private:
     static esp_err_t access_action(httpd_req_t* req, const cJSON* body, IRCClient& client, const std::string& channel,
                                    const std::string& user, bool adding);
     // "channel_view" and "ban_lift" of /api/action
-    static esp_err_t channel_view(httpd_req_t* req, IRCClient& client, const std::string& channel);
+    static esp_err_t channel_view(httpd_req_t* req, IRCClient& client, const std::string& channel, bool admin);
     static esp_err_t ban_lift(httpd_req_t* req, const cJSON* body, IRCClient& client, const std::string& channel,
                               const std::string& user, bool admin);
 

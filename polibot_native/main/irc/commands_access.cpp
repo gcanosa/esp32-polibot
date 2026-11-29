@@ -2,6 +2,7 @@
 #include "irc_client.h"
 #include "irc_internal.h"
 #include "access_list.h"
+#include "auto_modes.h"
 
 bool IRCClient::access_command(Command& c) {
     const std::string& cmd = c.name;
@@ -37,7 +38,7 @@ bool IRCClient::access_command(Command& c) {
         return true;
     }
     c.audit = true;
-    review_modes(ch);
+    review_modes(ch, typed, sub == "add" ? auto_bit(mode) : 0);
     send_privmsg(c.reply_to, (sub == "add" ? "Added " + who + " to the " : "Removed " + who + " from the ") + list + ".");
     return true;
 }

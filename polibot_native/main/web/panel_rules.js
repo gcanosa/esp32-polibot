@@ -261,6 +261,14 @@ async function changeAkicks(change) {
   return postConfig({ guardian });
 }
 
+// After the list was changed elsewhere in the panel; only the list is read again
+async function refreshAkicks() {
+  const res = await fetch('/api/config', { headers: getAuthHeader() });
+  if (!res.ok) return;
+  (currentConfig.guardian ||= {}).akick = (await res.json()).guardian?.akick || [];
+  renderAkicks();
+}
+
 async function addAkick() {
   const val = id => document.getElementById(id).value.trim();
   let mask = val('akick-mask');

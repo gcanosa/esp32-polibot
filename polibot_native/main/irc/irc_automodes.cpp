@@ -14,12 +14,13 @@ static bool holds(const Member& m, uint8_t bit) {
 static std::string hostmask_of(const Member& m) { return std::string(m.nick) + "!" + m.userhost; }
 
 // Something changed (the lists, the rules, the bot's own rank): look at everybody again soon
-void IRCClient::review_modes(const std::string& channel) {
+void IRCClient::review_modes(const std::string& channel, const std::string& nick, uint8_t again) {
     std::lock_guard<std::mutex> lock(state_mutex_);
     for (auto& entry : channels_) {
         if (!channel.empty() && !same(entry.second.name, channel)) continue;
         entry.second.review = true;
         entry.second.grant_check = 0;
+        if (Member* m = again ? entry.second.members.find(nick) : nullptr) m->settled &= ~again;
     }
 }
 

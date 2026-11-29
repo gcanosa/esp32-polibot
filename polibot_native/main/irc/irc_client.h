@@ -107,13 +107,15 @@ public:
     void handle_command(const std::string& target, const std::string& sender_nick, const std::string& hostmask, const std::string& cmd_string, bool is_pm);
     void lockdown(const std::string& channel, bool automatic);
     void release_lockdown(const std::string& channel);
-    void review_modes(const std::string& channel = "");  // "" = all; the connection task does the rest
+    // "" = all channels; the connection task does the rest. `again`: modes (AUTO_* bits) that `nick`
+    // may be given once more, because a list entry was just added for them
+    void review_modes(const std::string& channel = "", const std::string& nick = "", uint8_t again = 0);
     std::string access_who(const std::string& typed);    // what a list entry stores for what was typed
     void devoice_restricted(const std::string& channel, const std::string& change); // before a ban or a mute
     void enforce_locks(const std::string& channel); // puts back a locked topic, and asks for the modes to check
     std::string current_topic(const std::string& channel);
     // Copies of who is there and what is known; false if the bot is not in the channel
-    bool channel_snapshot(const std::string& channel, PsramVector<Member>& members, int& op, std::string& topic);
+    bool channel_snapshot(const std::string& channel, PsramVector<Member>& members, int& op, std::string& topic, bool& halfops);
     bool is_mute(const std::string& mode); // a recorded "+x ..." change that this network uses to mute
     std::pair<bool, std::string> lift_ban(const std::string& channel, const std::string& mode); // one the bot placed
 
@@ -168,6 +170,8 @@ private:
     std::atomic<bool> cap_account_notify_{false}; // sign-ins and sign-outs are announced
     int nick_attempts_ = 0; // replacements tried during this registration
     std::string server_caps_;
+    bool monitor_ = false;  // the server offers MONITOR
+    std::string monitored_; // the nickname it was asked to watch; connection task only
     ServerSupport support_;
     std::map<std::string, ChannelState> channels_;     // the joined ones, by lower case name
     std::map<std::string, PendingJoin> pending_joins_; // to be joined again
@@ -230,6 +234,8 @@ private:
     void on_quit_or_nick(bool quit, const std::string& nick, const std::string& hostmask, const std::string& detail, bool from_me);
     void on_mode(const std::string& channel, const std::vector<std::string>& modes, const std::string& by, const std::string& by_hostmask);
     void on_names(const std::string& channel, const std::string& names);
+    void on_host_change(const std::string& nick, const std::string& hostmask, const std::string& userhost); // CHGHOST
+    void on_nicks_gone(const std::string& list); // MONITOR says these left: ours is taken back
     void on_who(const std::string& channel, const std::string& userhost, const std::string& nick, const std::string& flags);
 
     // Automatic modes (irc_automodes.cpp)
@@ -250,6 +256,7 @@ private:
 
     // Operator status and joining
     void tick(); // once a second: delayed joins, expiring bans, waiting reports
+    void watch_own_nick();
     bool is_report_channel(const std::string& channel);
     bool wanted_channel(const std::string& channel);
     std::string join_line(const std::string& channel);

@@ -7,8 +7,23 @@
 #include <strings.h>
 
 
-// How the server can tell who is signed in to services
-static const char* const ACCOUNT_CAPABILITIES[] = {"account-notify", "extended-join", "account-tag"};
+// Used where offered: who is signed in to services (the first three), every rank a member holds, and
+// changes of a user's host
+static const char* const USED_CAPABILITIES[] = {"account-notify", "extended-join", "account-tag", "multi-prefix", "chghost"};
+
+// Those of a server's list ("name" or "name=value", space separated) that the bot uses
+static std::string used_of(const std::string& list) {
+    std::string used;
+    std::istringstream offered(list);
+    std::string capability;
+    while (offered >> capability) {
+        const std::string name = capability.substr(0, capability.find('='));
+        for (const char* wanted : USED_CAPABILITIES) {
+            if (name == wanted) used += (used.empty() ? "" : " ") + name;
+        }
+    }
+    return used;
+}
 
 void IRCClient::end_negotiation(const std::string& why) {
     if (!cap_deadline_) return;
@@ -23,26 +38,23 @@ void IRCClient::close_request(const std::string& why) {
     if (cap_deadline_ && --cap_requests_ <= 0) end_negotiation("");
 }
 
-// Asks for what the server offers and the bot can use. Accounts and SASL are asked separately, so
-// that a refusal of one leaves the other.
+// Asks for what the server offers and the bot can use. SASL is asked separately, so that a refusal of
+// it leaves the rest.
 void IRCClient::request_capabilities() {
-    std::string accounts;
+    const std::string used = used_of(server_caps_);
     bool sasl = false;
     std::istringstream offered(server_caps_);
     std::string capability;
     while (offered >> capability) {
         const std::string name = capability.substr(0, capability.find('='));
-        for (const char* wanted : ACCOUNT_CAPABILITIES) {
-            if (name == wanted) accounts += (accounts.empty() ? "" : " ") + name;
-        }
         // "sasl=PLAIN,EXTERNAL" names the methods; a bare "sasl" does not say
         if (name == "sasl" && (capability.size() <= 4 || ("," + capability.substr(5) + ",").find(",PLAIN,") != std::string::npos)) sasl = true;
     }
     const bool signing_in = !settings()->nickserv_pw.empty();
     if (signing_in && !sasl) log("The server offers no usable SASL. Will identify with NickServ.");
-    if (!accounts.empty()) {
+    if (!used.empty()) {
         cap_requests_++;
-        send_raw("CAP REQ :" + accounts);
+        send_raw("CAP REQ :" + used);
     }
     if (signing_in && sasl) {
         cap_requests_++;
@@ -72,10 +84,11 @@ void IRCClient::send_sasl_credentials() {
     if (text.size() % 400 == 0) send_raw("AUTHENTICATE +");
 }
 
-// Capability negotiation and SASL replies. True when the line was one of them.
+// Capability negotiation, later changes to what the server offers, and SASL replies. True when the line
+// was one of them.
 bool IRCClient::capability_command(const std::string& command, const std::vector<std::string>& args, const std::string& trailing) {
     if (command == "CAP") {
-        if (!cap_deadline_ || args.size() < 2) return true;
+        if (args.size() < 2) return true;
         const std::string sub = irc_lower(args[1]);
         std::string list = trailing;
         for (size_t i = 2; i < args.size(); i++) {
@@ -84,12 +97,13 @@ bool IRCClient::capability_command(const std::string& command, const std::vector
         const std::string words = " " + irc_lower(list) + " ";
         auto names = [&](const char* name) { return words.find(std::string(" ") + name + " ") != std::string::npos; };
         if (sub == "ls") {
+            if (!cap_deadline_) return true;
             server_caps_ += " " + list;
             if (args.size() > 2 && args[2] == "*") return true; // more lines follow
             request_capabilities();
         } else if (sub == "ack") {
             if (names("sasl")) {
-                send_raw("AUTHENTICATE PLAIN"); // the request stays open until SASL is over
+                if (cap_deadline_) send_raw("AUTHENTICATE PLAIN"); // the request stays open until SASL is over
             } else {
                 if (names("account-notify")) cap_account_notify_ = true;
                 if (names("account-tag")) cap_account_tag_ = true;
@@ -98,6 +112,23 @@ bool IRCClient::capability_command(const std::string& command, const std::vector
             }
         } else if (sub == "nak") {
             close_request(names("sasl") ? "The server refused SASL. Will identify with NickServ." : "");
+        } else if (sub == "new") { // offered from now on ("CAP LS 302" asks to be told)
+            if (cap_deadline_) {
+                server_caps_ += " " + list;
+                return true;
+            }
+            // ponytail: those already here are learned about as they speak or join, not asked about again
+            const std::string used = used_of(words);
+            if (!used.empty()) send_raw("CAP REQ :" + used);
+        } else if (sub == "del") { // withdrawn
+            if (names("extended-join")) cap_extended_join_ = false;
+            if (names("account-notify") || names("account-tag")) {
+                if (names("account-notify")) cap_account_notify_ = false;
+                if (names("account-tag")) cap_account_tag_ = false;
+                // what can no longer be kept current is not believed
+                security_mgr_.forget_accounts(name_);
+                log("The server stopped reporting accounts: forgot who was signed in.");
+            }
         }
         return true;
     }

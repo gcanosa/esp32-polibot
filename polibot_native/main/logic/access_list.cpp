@@ -35,6 +35,12 @@ std::string access_problem(const std::string& who) {
     return "";
 }
 
+bool access_means(const std::string& who, const std::string& hostmask, const std::string& account, const std::string& user) {
+    if (who.find_first_of("!@") != std::string::npos) return wildcard_match(who, hostmask);
+    if (who.rfind("user:", 0) == 0) return !user.empty() && is(who.c_str() + 5, user);
+    return !account.empty() && is(who.c_str(), account);
+}
+
 bool AccessList::add(const std::string& network, const std::string& channel, char mode, const std::string& who) {
     AccessEntry e = {};
     if (network.empty() || channel.empty() || network.size() >= sizeof(e.network) || channel.size() >= sizeof(e.channel) ||
@@ -70,12 +76,7 @@ uint8_t AccessList::modes_for(const std::string& network, const std::string& cha
                               const std::string& account, const std::string& user) const {
     uint8_t bits = 0;
     for (const auto& e : entries_) {
-        if (!in_channel(e, network, channel)) continue;
-        bool means;
-        if (strpbrk(e.who, "!@")) means = wildcard_match(e.who, hostmask);
-        else if (strncmp(e.who, "user:", 5) == 0) means = !user.empty() && is(e.who + 5, user);
-        else means = !account.empty() && is(e.who, account);
-        if (means) bits |= auto_bit(e.mode);
+        if (in_channel(e, network, channel) && access_means(e.who, hostmask, account, user)) bits |= auto_bit(e.mode);
     }
     return bits;
 }

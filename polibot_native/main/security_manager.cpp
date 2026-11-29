@@ -338,6 +338,12 @@ void SecurityManager::rename_account(const std::string& network, const std::stri
     signed_in_.rename(network, from, to);
 }
 
+void SecurityManager::rehost_account(const std::string& network, const std::string& nick, const std::string& from, const std::string& to) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    const std::string account = signed_in_.find(network, nick, from); // "" unless it was this user@host
+    if (!account.empty()) signed_in_.note(network, nick, to, account);
+}
+
 void SecurityManager::forget_accounts(const std::string& network) {
     std::lock_guard<std::mutex> lock(mutex_);
     signed_in_.forget_network(network);

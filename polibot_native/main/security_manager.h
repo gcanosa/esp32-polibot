@@ -93,6 +93,7 @@ public:
     // True if it tells something new about who they are.
     bool note_account(const std::string& network, const std::string& nick, const std::string& userhost, const std::string& account);
     void rename_account(const std::string& network, const std::string& from, const std::string& to);
+    void rehost_account(const std::string& network, const std::string& nick, const std::string& from, const std::string& to);
     void forget_accounts(const std::string& network);
 
     // Failed passwords are counted per source ("web <address>"); too many pause that source

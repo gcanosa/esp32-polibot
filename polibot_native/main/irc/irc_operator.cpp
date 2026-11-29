@@ -131,10 +131,25 @@ void IRCClient::cannot_act(const std::string& channel, const std::string& what) 
     report(ReportKind::channel, "Cannot " + what + " in " + channel + ": I am not an operator there.");
 }
 
+// While the bot goes by another nickname, the server is asked to say when its own is free (MONITOR),
+// which also works when whoever holds it shares no channel with the bot
+void IRCClient::watch_own_nick() {
+    std::string wanted;
+    {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        if (monitor_ && !same(current_nick_, cfg_->nick)) wanted = cfg_->nick;
+    }
+    if (wanted == monitored_) return;
+    if (!monitored_.empty()) send_raw("MONITOR - " + monitored_);
+    monitored_ = wanted;
+    if (!wanted.empty()) send_raw("MONITOR + " + wanted);
+}
+
 void IRCClient::tick() {
     const int64_t now = seconds_now();
     if (now == last_tick_ || !registered_) return;
     last_tick_ = now;
+    watch_own_nick();
     const auto settings = g_settings.get();
     const int retry = settings->ops_retry_seconds;
     std::vector<std::string> joins, deopped, unlocks, limits;

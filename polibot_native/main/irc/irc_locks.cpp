@@ -75,12 +75,13 @@ void IRCClient::enforce_locks(const std::string& channel) {
     if (!rules.mode_lock.empty()) send_raw("MODE " + channel); // the reply shows what is missing
 }
 
-bool IRCClient::channel_snapshot(const std::string& channel, PsramVector<Member>& members, int& op, std::string& topic) {
+bool IRCClient::channel_snapshot(const std::string& channel, PsramVector<Member>& members, int& op, std::string& topic, bool& halfops) {
     std::lock_guard<std::mutex> lock(state_mutex_);
     auto it = channels_.find(irc_lower(channel));
     if (it == channels_.end()) return false;
     members = it->second.members.all();
     op = it->second.op;
     topic = it->second.topic;
+    halfops = support_.prefix_modes.find('h') != std::string::npos;
     return true;
 }

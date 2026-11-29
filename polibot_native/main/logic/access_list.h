@@ -21,6 +21,9 @@ std::string access_mask(const std::string& typed);
 // word is always a services account, and a mask has to name a host.
 std::string access_problem(const std::string& who);
 
+// Whether one entry means this person; account and user are "" when unknown
+bool access_means(const std::string& who, const std::string& hostmask, const std::string& account, const std::string& user);
+
 inline bool is_list_mode(char mode) { return mode == 'o' || mode == 'h' || mode == 'v'; }
 
 class AccessList {

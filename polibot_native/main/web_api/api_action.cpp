@@ -92,7 +92,7 @@ esp_err_t WebServer::api_action_handler(httpd_req_t* req) {
         }
 
         if (action == "channel_view" || action == "ban_lift") {
-            const esp_err_t result = action == "ban_lift" ? ban_lift(req, p, *client, ch, user.username, admin) : channel_view(req, *client, ch);
+            const esp_err_t result = action == "ban_lift" ? ban_lift(req, p, *client, ch, user.username, admin) : channel_view(req, *client, ch, admin);
             cJSON_Delete(p);
             return result;
         }

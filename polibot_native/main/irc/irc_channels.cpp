@@ -19,6 +19,11 @@ bool IRCClient::channel_event(const std::string& command, const std::vector<std:
         if (!channel.empty()) on_join(channel, nick, hostmask, from_me);
     } else if (command == "ACCOUNT") {
         if (cap_account_notify_ && learn_account(nick, user_host(hostmask), first)) grant_everywhere(nick);
+    } else if (command == "CHGHOST") { // :nick!old@host CHGHOST <user> <host>
+        const std::string host = args.size() > 1 ? args[1] : trailing;
+        if (!args.empty() && !host.empty()) on_host_change(nick, hostmask, args[0] + "@" + host);
+    } else if (command == "731") { // MONITOR: <me> :<nick>[,<nick>...] left
+        on_nicks_gone(trailing.empty() ? subject : trailing);
     } else if (command == "PART") {
         const std::string channel = first;
         std::vector<std::string> leaving{nick};
@@ -65,6 +70,7 @@ bool IRCClient::channel_event(const std::string& command, const std::vector<std:
         for (const auto& token : args) {
             if (token.rfind("BOT=", 0) == 0) bot_letter_ = token.substr(4, 1);
             if (token == "WHOX") whox_ = true;
+            if (token == "MONITOR" || token.rfind("MONITOR=", 0) == 0) monitor_ = true;
         }
     } else if (command == "353") {
         if (args.size() >= 3) on_names(args[2], trailing);
@@ -268,6 +274,41 @@ void IRCClient::on_quit_or_nick(bool quit, const std::string& nick, const std::s
     }
     const std::string renamed = detail + hostmask.substr(std::min(hostmask.find('!'), hostmask.size()));
     for (const auto& act : guardian_.on_nick_change(name_, judged, detail, renamed)) execute_action(act);
+}
+
+// The same person under another user name or host, so their account goes with them. A login does not:
+// it holds for the hostmask it was made from.
+void IRCClient::on_host_change(const std::string& nick, const std::string& hostmask, const std::string& userhost) {
+    security_mgr_.rehost_account(name_, nick, user_host(hostmask), userhost);
+    std::vector<std::string> present;
+    {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        for (auto& entry : channels_) {
+            if (Member* member = entry.second.members.find(nick)) {
+                member->set_userhost(userhost);
+                present.push_back(entry.second.name);
+            }
+        }
+    }
+    // the new host may be on a list
+    for (const auto& channel : present) {
+        sweep_akicks(channel);
+        grant_modes(channel, nick, true);
+    }
+}
+
+void IRCClient::on_nicks_gone(const std::string& list) {
+    const std::string own = settings()->nick;
+    for (size_t at = 0; at < list.size();) {
+        size_t end = list.find(',', at);
+        if (end == std::string::npos) end = list.size();
+        const std::string nick = list.substr(at, std::min(list.find('!', at), end) - at);
+        at = end + 1;
+        if (same(nick, own) && !same(current_nick(), own)) {
+            log("'" + own + "' is free again. Taking it back.");
+            send_raw("NICK " + own);
+        }
+    }
 }
 
 void IRCClient::note_presence(const std::string& channel, const std::string& nick, const std::string& hostmask, bool joined) {

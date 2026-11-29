@@ -1,5 +1,21 @@
 # Changelog
 
+## 0.2.2 - 2026-11-29
+
+### Added
+- **Members & Access** on each channel card (it was **Members & Bans**): a menu for each member with half-op, mute, kick, ban and auto-kick, and adding to or removing from the channel's lists; bans, mutes and auto-kicks of a typed nickname or mask; and the lists themselves, with who present each entry means. Somebody signed in to services is listed by account, anybody else by hostmask.
+- The server capabilities `multi-prefix`, `chghost` and changes announced through `cap-notify`.
+- `MONITOR`: the bot takes its nickname back also when whoever holds it shares no channel with it.
+
+### Changed
+- The auto-op, half-op and voice lists moved from the channel card into **Members & Access**.
+- Adding somebody to a list gives the mode at once, even if it was taken from them earlier in the same visit.
+
+### Fixed
+- Somebody holding several ranks was taken to hold only the highest, so that voice or half-op went unnoticed after a deop.
+- A changed host could pass for a quit and rejoin, or stay unnoticed.
+- `akick` did not accept `&` channels.
+
 ## 0.2.1 - 2026-11-27
 
 ### Added

@@ -246,7 +246,7 @@ I (1310) IRC: Joined network successfully. Autojoining channels...
    - For TLS, set **Use SSL / TLS** and the port. Set **Verify TLS Certificate** to *No* only for self-signed (LAN) servers.
    - Change your password, and manage user roles, hostmasks and accounts.
    - Execute emergency channel lockdowns (`+mi`) and mass kicks.
-   - See who is in a channel and what is banned or muted there (**Members & Bans** on its card), act on them, and see who is signed in (**Admin & Users > Manage Users > Signed In Now**).
+   - Manage a channel live (**Members & Access** on its card): who is there, with op, half-op, voice, mute, kick, ban and auto-kick; its bans and mutes; and its auto-op, half-op and voice lists. Also see who is signed in (**Admin & Users > Manage Users > Signed In Now**).
    - Run live IRC commands from the integrated web console.
 
 ---
@@ -301,7 +301,7 @@ At most 20 lines, 400 characters each and 2000 together. The lines are not writt
 
 ## When the Nickname is Taken
 
-While connecting, the bot tries the network's **Alternative Nickname** at once; if that is taken too (or none is set) it appends a number, up to 8 attempts. Once connected under another name it takes the configured nickname back as soon as its holder quits or renames in a channel the bot shares.
+While connecting, the bot tries the network's **Alternative Nickname** at once; if that is taken too (or none is set) it appends a number, up to 8 attempts. Once connected under another name it takes the configured nickname back as soon as its holder leaves: where the server offers `MONITOR`, wherever the holder was, and otherwise when they quit or rename in a channel the bot shares.
 
 ---
 
@@ -321,7 +321,7 @@ While connecting, the bot tries the network's **Alternative Nickname** at once; 
 
 Everything here is set **per channel of a network**, on the channel's card under **Channel Sentry**.
 
-**Lists.** Each channel has its own auto-op, auto half-op and auto-voice list (200 entries in all). Add and remove them on the card or with `autoop`, `autohop` and `autovoice`. An entry is:
+**Lists.** Each channel has its own auto-op, auto half-op and auto-voice list (200 entries in all). Add and remove them in the channel's **Members & Access** window, from a member's menu or its **Access Lists** tab, or with `autoop`, `autohop` and `autovoice`. Added from the member list, somebody signed in to services is stored as their account, anybody else as `*!ident@host`. An entry is:
 
 | Entry | Means |
 | :--- | :--- |
@@ -333,7 +333,7 @@ A nickname alone never counts. Typing the nickname of somebody in a channel stor
 
 **Admins** are opped on joining unless switched off, generally (**Guardian Rules > Operators**) or per channel.
 
-**When.** On joining, when somebody identifies later (login, or services reporting their account), when the bot gets operator status, and after a change to the lists. A mode somebody takes away is not given back during that visit. A half-operator bot gives voice only. Nobody covered by a ban or mute the bot knows of gets anything.
+**When.** On joining, when somebody identifies later (login, or services reporting their account), when the bot gets operator status, and after a change to the lists. A mode somebody takes away is not given back during that visit, unless they are added to that list again. A half-operator bot gives voice only. Nobody covered by a ban or mute the bot knows of gets anything.
 
 **Timed voice** (off by default) voices whoever has been in the channel for the time you set (10 minutes by default; minutes, hours or days), so that regulars can still talk when the channel is made moderated.
 
@@ -485,6 +485,8 @@ You can send commands directly in guarded channels using the configured prefix (
 - `/msg PoliBOT passwd <current> <new>` — Change the password of your own account; log in again afterwards.
 
 **Who is trusted.** Permissions (including auto-op for admins, and exemption from flood/word filters) require one of three things: a password `login`; a hostmask that names a host, such as `*!alice@home.example.org` or `*!*@home.example.org` (a mask without one, like `*!*@*`, `alice!*@*` or `*!alice@*`, only allows logging in, since anyone can choose a nickname or ident); or a **services account** listed on the bot user as `network/account` (**Admin & Users > Manage Users**). A login lasts while your nick and hostmask stay the same.
+
+**IRCv3.** Where the server offers them, the bot uses `multi-prefix` (every rank a member holds, not only the highest), `chghost` (a changed user name or host is followed, with no false rejoin) and `cap-notify` (capabilities added or withdrawn while connected), besides `sasl`, `account-notify`, `extended-join`, `account-tag`, WHOX, `MONITOR` and bot mode.
 
 **Services accounts.** Someone signed in to NickServ (or SASL) with a listed account on that network is that user, without a bot password. This needs a server that offers `account-tag` or `account-notify`; **IRC Settings** shows whether it does. With only `account-notify`, accounts of people already present need WHOX. Account changes made in the panel apply at once. Owner actions that need a password (`admin` changes, `ota`) still need `login`.
 

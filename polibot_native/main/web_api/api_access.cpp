@@ -1,8 +1,10 @@
 // The auto-op, half-op and voice lists of one channel
 #include "web_server.h"
 #include "irc_masks.h"
+#include "auto_modes.h"
 
-// {"action": "access_add" | "access_del", "network", "channel", "mode": "o" | "h" | "v", "who"}
+// {"action": "access_add" | "access_del", "network", "channel", "mode": "o" | "h" | "v", "who",
+//  "nick": whoever is being added from the member list, if so}
 esp_err_t WebServer::access_action(httpd_req_t* req, const cJSON* body, IRCClient& client, const std::string& channel,
                                    const std::string& user, bool adding) {
     cJSON* mode_i = cJSON_GetObjectItemCaseSensitive(body, "mode");
@@ -18,7 +20,8 @@ esp_err_t WebServer::access_action(httpd_req_t* req, const cJSON* body, IRCClien
     } else if (!g_guardian.remove_access(client.name(), channel, mode[0], who)) {
         return send_message(req, 400, "That entry is not on the list.");
     }
-    client.review_modes(channel);
+    cJSON* nick_i = cJSON_GetObjectItemCaseSensitive(body, "nick");
+    client.review_modes(channel, cJSON_IsString(nick_i) ? nick_i->valuestring : typed, adding ? auto_bit(mode[0]) : 0);
     const std::string done = (adding ? "Added " : "Removed ") + who + (adding ? " to" : " from") + " the +" + mode + " list of " + channel + ".";
     client.report(ReportKind::moderation, user + " (web panel): " + done);
     return send_message(req, 200, done);
