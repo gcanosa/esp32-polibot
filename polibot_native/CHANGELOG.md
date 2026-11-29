@@ -1,11 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.3.1 - 2026-11-29
 
 ### Changed
 - Built with ESP-IDF 6.1.1 instead of 5.2.2, which no longer receives fixes. An update over the web keeps the board's bootloader and settings.
+- About 18 KB more free internal RAM: the Wi-Fi code runs from flash.
+- The web server task uses 2 KB less stack (it needed at most about 5.3 KB of its 10 KB).
+- The LED on the home page and in the panel is redrawn only when its colour changes, and not at all in a hidden tab.
 - The TCP/IP task has 1 KB more stack.
 - Building needs the cJSON component, which the first build downloads.
+
+### Fixed
+- A request whose body arrived only in part was handled with the missing part as zero bytes; it is now refused, and a slow sender is waited for.
 
 ## 0.2.2 - 2026-11-29
 

@@ -87,12 +87,15 @@ const LED_USERS = { panel: ', web panel signed in', visitor: ', status page open
 const stillLed = matchMedia('(prefers-reduced-motion: reduce)');
 let ledState = null;
 
+let ledShown;
 function drawLed() {
-  if (!ledState) return;
+  if (!ledState || document.hidden) return;
   const cycle = ledState.period * 10;
   const at = Math.floor(Date.now() / 100) % cycle;
   const flash = ledState.web && at >= 7 && at + 2 < cycle && (at - 5) % 2 === 0;
   const colour = !ledState.on ? null : stillLed.matches || at < 5 ? ledState.colour : flash ? ledState.blink_colour : null;
+  if (colour === ledShown) return; // ten checks a second, a repaint only when the colour changes
+  ledShown = colour;
   document.getElementById('led-dot').style.setProperty('--led', colour || 'var(--led-off)');
 }
 

@@ -153,10 +153,11 @@ std::string WebServer::read_post_body(httpd_req_t* req, int limit) {
     int total_len = req->content_len;
     if (total_len <= 0 || total_len > limit) return "";
     std::string body(total_len, '\0');
-    int received = 0;
+    int received = 0, timeouts = 0;
     while (received < total_len) {
         int r = httpd_req_recv(req, &body[received], total_len - received);
-        if (r <= 0) break;
+        if (r == HTTPD_SOCK_ERR_TIMEOUT && ++timeouts < 3) continue; // a slow sender, not a dead one
+        if (r <= 0) return ""; // a cut-off body is no body, never one padded with zeros
         received += r;
     }
     return body;
@@ -270,7 +271,7 @@ bool WebServer::start(int port) {
     config.server_port = port;
     config.max_uri_handlers = std::size(API) + std::size(ASSETS);
     config.max_resp_headers = 8;
-    config.stack_size = 12288; // console commands run on this task
+    config.stack_size = 10240; // console commands run on this task; at most ~5.3 KB used in the emulator suites
     config.lru_purge_enable = true; // idle browser keep-alive connections must not lock others out
     config.open_fn = watch_connection;
 

@@ -1,8 +1,8 @@
 {
- "version": "0.2.2",
+ "version": "0.3.1",
  "board": "esp32s3-n16r8",
- "file": "polibot-0.2.2-update.bin",
- "size": 2013248,
- "sha256": "6d12965b3299f6b550a6d058f156254e0165041309b89cec246c72828011abc0",
- "notes": "Members & Access: control channel users, access lists and auto-kicks from the panel. IRCv3 multi-prefix, chghost and cap-notify. Takes its nickname back with MONITOR."
+ "file": "polibot-0.3.1-update.bin",
+ "size": 1994320,
+ "sha256": "f3e08bfab700d9f0a7ed7652d5575cad3e1191c267761c84f263c6130c463296",
+ "notes": "ESP-IDF 6.1.1, about 18 KB more free RAM, a lighter web LED, and cut-off web requests refused."
 }
