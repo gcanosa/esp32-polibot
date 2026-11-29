@@ -36,10 +36,11 @@ bool IRCClient::akick_command(Command& c) {
     const std::vector<std::string> channels = ch.empty() ? get_joined_channels() : std::vector<std::string>{ch};
 
     if (sub == "add") {
-        const std::string mask = mask_for(args[1]);
+        const bool named = akick_by_name(args[1]); // "account:..." or "realname:..."
+        const std::string mask = named ? args[1] : mask_for(args[1]);
         const std::string mine = current_nick() + "!" + member_userhost(current_nick());
-        if (!mask_is_specific(mask) || wildcard_match(mask, mine)) {
-            send_privmsg(c.reply_to, "Refused: " + mask + " would match everybody, or me.");
+        if (!akick_mask_ok(mask) || (!named && wildcard_match(mask, mine))) {
+            send_privmsg(c.reply_to, "Refused: " + mask + " would match everybody, or me. An account or real name with wildcards needs three other characters.");
             return true;
         }
         if (!guardian_.add_akick({name_, ch, mask, args.size() > 2 ? join_words(args, 2) : ""})) {
@@ -48,7 +49,11 @@ bool IRCClient::akick_command(Command& c) {
         }
         send_privmsg(c.reply_to, "Added " + mask + " to the auto-kick list of " + where + ".");
         c.audit = true;
-        for (const auto& channel : channels) sweep_akicks(channel);
+        const bool real = named && irc_lower(mask).rfind("realname:", 0) == 0;
+        for (const auto& channel : channels) {
+            if (!real) sweep_akicks(channel);
+            else if (can_act(channel)) ask_who(channel);
+        }
         return true;
     }
 
@@ -64,7 +69,8 @@ bool IRCClient::akick_command(Command& c) {
     for (const auto& channel : channels) { // and lift the bans it caused
         if (g_memory.bans.remove(name_, channel, "+b " + mask)) send_raw("MODE " + channel + " -b " + mask);
     }
-    send_privmsg(c.reply_to, "Removed " + mask + " from the auto-kick list of " + where + ".");
+    send_privmsg(c.reply_to, "Removed " + mask + " from the auto-kick list of " + where + "." +
+                             (akick_by_name(mask) ? " Bans already set stay: lift them with unban." : ""));
     c.audit = true;
     return true;
 }

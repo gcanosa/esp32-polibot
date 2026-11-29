@@ -191,6 +191,7 @@ async function loadConfig() {
 
     loadForms();
     renderAkicks();
+    renderNotices();
 
     // WiFi
     const w = currentConfig.wifi || {};

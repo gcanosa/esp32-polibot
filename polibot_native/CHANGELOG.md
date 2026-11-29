@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.3.2 - 2026-11-29
+
+### Added
+- A filter exemption list for each channel: a hostmask or services account there that the filters leave alone, without any rights (`exempt`, or **Members & Access > Access Lists**).
+- Filter settings of a channel's own, over the general ones (**Members & Access > Filters**).
+- A forgotten owner password: holding the BOOT button for 10 seconds gives the owner accounts the default password, which then has to be replaced (**Bot Behaviour > Password Recovery**).
+- Auto-kick entries by services account (`account:name`) and by real name (`realname:*pattern*`).
+- The channel's whole ban and mute list as the server has it, with who set each entry, and a button to lift it (**Members & Access > Bans & Mutes**).
+- A moderation history that can be searched, kept across restarts (**History** tab).
+- Custom replies such as `!rules`, and announcements said every so often (**Replies & Announcements** tab).
+
 ## 0.3.1 - 2026-11-29
 
 ### Changed

@@ -17,6 +17,13 @@ void ServerSupport::apply(const std::vector<std::string>& tokens) {
         } else if (token.rfind("MODES=", 0) == 0) {
             const int most = std::atoi(token.c_str() + 6);
             if (most > 0) max_modes = std::min(most, 20);
+        } else if (token.rfind("MAXLIST=", 0) == 0) { // "MAXLIST=bqeI:100" or "b:60,e:20"
+            std::istringstream groups(token.substr(8));
+            std::string group;
+            while (std::getline(groups, group, ',')) {
+                const size_t colon = group.find(':');
+                if (colon != std::string::npos && group.find('b') < colon) ban_max = std::atoi(group.c_str() + colon + 1);
+            }
         } else if (token.rfind("CHANMODES=", 0) == 0) {
             std::istringstream groups(token.substr(10));
             std::string a, b, c;

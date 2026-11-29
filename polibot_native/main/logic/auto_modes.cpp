@@ -4,7 +4,7 @@
 #include "irc_masks.h"
 
 uint8_t auto_bit(char mode) {
-    return mode == 'o' || mode == 'a' || mode == 'q' ? AUTO_OP : mode == 'h' ? AUTO_HALFOP : mode == 'v' ? AUTO_VOICE : 0;
+    return mode == 'o' || mode == 'a' || mode == 'q' ? AUTO_OP : mode == 'h' ? AUTO_HALFOP : mode == 'v' ? AUTO_VOICE : mode == 'x' ? AUTO_EXEMPT : 0;
 }
 
 std::vector<std::string> grant_lines(const std::vector<std::pair<char, std::string>>& grants, size_t per_line) {

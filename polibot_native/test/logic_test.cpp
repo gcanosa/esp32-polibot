@@ -4,6 +4,8 @@
 #include <cstdio>
 #include <cstring>
 #include "access_list.h"
+#include "hold_button.h"
+#include "notices.h"
 #include "crash_log.h"
 #include "mdns_reply.h"
 #include "mode_lock.h"
@@ -410,7 +412,75 @@ static void proxies() {
     for (const char* bad : {"", " ", "203.0.113.7,", "unknown", "203.0.113.7, <b>", "a:b", "1.2.3.4\r\nx"}) assert(forwarded_address(bad).empty());
 }
 
+static void exemptions_and_names() {
+    AccessList list;
+    assert(list.add("net", "#c", 'x', "alice") && list.add("net", "#c", 'v', "*!*@host.example"));
+    assert(list.modes_for("net", "#c", "n!u@h", "alice", "") == AUTO_EXEMPT);
+    assert(list.modes_for("net", "#c", "n!u@h", "", "") == 0 && list.modes_for("net", "#other", "n!u@h", "alice", "") == 0);
+    assert(list.modes_for("net", "#c", "n!u@host.example", "alice", "") == (AUTO_EXEMPT | AUTO_VOICE));
+    assert(!list.add("net", "#c", 'z', "alice") && list.remove("net", "#c", 'x', "ALICE"));
+
+    assert(akick_by_name("account:x") && akick_by_name("RealName:x") && !akick_by_name("*!*@2001:db8::1"));
+    for (const char* good : {"*!*@bad.example", "troll!*@*", "account:bo", "account:spam*", "realname:*viagra*", "realname:x"}) assert(akick_mask_ok(good));
+    for (const char* bad : {"*!*@*", "account:", "account:*", "realname:*", "realname:*ab*", "realname:??????", "realname:two words"}) assert(!akick_mask_ok(bad));
+    assert(akick_means("*!*@bad.example", "a!b@bad.example", "", "") && !akick_means("*!*@bad.example", "", "", ""));
+    assert(akick_means("account:Spam*", "a!b@h", "spammer", "") && !akick_means("account:Spam*", "a!b@h", "", "spammer"));
+    assert(akick_means("realname:*buy?now*", "", "", "please BUY now friend") && !akick_means("realname:*buy?now*", "a!b@h", "buy now", ""));
+    // a real name or account is never read as a hostmask
+    assert(!akick_means("account:bob", "account:bob", "", ""));
+
+    ServerSupport support;
+    support.apply({"MAXLIST=bqeI:100"});
+    assert(support.ban_max == 100);
+    support.apply({"MAXLIST=e:20,b:60"});
+    assert(support.ban_max == 60);
+}
+
+static void hold_button() {
+    HoldButton stuck;
+    for (int64_t t = 0; t < 60000; t += 500) assert(!stuck.step(true, t, 10000)); // down since the start
+    HoldButton b;
+    assert(!b.step(false, 0, 10000) && !b.step(true, 500, 10000) && !b.step(true, 10000, 10000));
+    assert(b.step(true, 10500, 10000));
+    assert(!b.step(true, 11000, 10000) && !b.step(true, 40000, 10000)); // once per press
+    assert(!b.step(false, 41000, 10000) && !b.step(true, 42000, 10000) && !b.step(true, 51000, 10000));
+    assert(!b.step(false, 51500, 10000) && !b.step(true, 52000, 10000) && !b.step(true, 61900, 10000) && b.step(true, 62000, 10000));
+}
+
+static void notices() {
+    NoticeBoard board;
+    assert(board.add_reply("", "", "rules", "Be kind, {nick}") && board.add_reply("net", "#c", "rules", "Rules of {channel}"));
+    assert(board.add_reply("other", "", "faq", "x"));
+    assert(board.reply("net", "#C", "RULES") == "Rules of {channel}" && board.reply("net", "#d", "rules") == "Be kind, {nick}");
+    assert(board.reply("net", "", "rules") == "Be kind, {nick}" && board.reply("net", "#c", "faq").empty());
+    assert((board.names("net", "#c") == std::vector<std::string>{"rules"}));
+    assert(fill_reply("{nick}: see {channel} {nick}", "al{nick}", "#c") == "al{nick}: see #c al{nick}");
+    assert(!board.add_reply("", "", "two words", "x") && !board.add_reply("", "", "Rules", "x") && !board.add_reply("", "", "ok", "a\r\nQUIT"));
+    assert(!board.add_reply("", "chan", "ok", "x") && !board.add_reply("", "", "ok", "") && !board.add_reply("", "", "ok", std::string(400, 'a')));
+    for (size_t i = 0; i < MAX_REPLIES; i++) board.add_reply("", "", "n" + std::to_string(i), "x");
+    assert(!board.add_reply("", "", "last", "x"));
+
+    assert(board.add_announcement("", "#c", "hello", 5, true) && board.add_announcement("net", "#c", "net only", 60, false));
+    assert(!board.add_announcement("", "", "x", 60, false) && !board.add_announcement("", "#c", "x", 4, false));
+    assert(board.announcements("net", "#c").size() == 2 && board.announcements("far", "#c").size() == 1 && board.announcements("net", "#d").empty());
+    const Announcement quiet = board.announcements("far", "#c")[0];
+    AnnounceTimer timer{announcement_key(quiet), 300, 0};
+    assert(!announce_now(timer, quiet, 299, 5));
+    assert(announce_now(timer, quiet, 300, 5) && timer.due == 600);
+    assert(!announce_now(timer, quiet, 600, 5) && timer.due == 900); // nobody has spoken since
+    assert(announce_now(timer, quiet, 900, 6));
+    Announcement loud = quiet;
+    loud.only_if_active = false;
+    assert(announce_now(timer, loud, 1200, 6));
+    Announcement other = quiet;
+    other.minutes = 6;
+    assert(announcement_key(other) != announcement_key(quiet));
+}
+
 int main() {
+    exemptions_and_names();
+    hold_button();
+    notices();
     proxies();
     spam();
     mode_locks();

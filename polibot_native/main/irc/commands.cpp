@@ -94,6 +94,6 @@ void IRCClient::handle_command(const std::string& target, const std::string& sen
     // each handler returns true once it has dealt with the command
     if (!session_command(c) && !password_command(c) && !info_command(c) && !seen_command(c) && !tell_command(c) && !akick_command(c) &&
         !status_command(c) && !moderator_command(c) && !ban_command(c) && !bans_command(c) && !access_command(c) && !timevoice_command(c) &&
-        !lock_command(c) && !channel_command(c)) owner_command(c);
+        !lock_command(c) && !channel_command(c) && !custom_command(c)) owner_command(c);
     if (c.audit) report(ReportKind::moderation, c.nick + " used: " + asked);
 }

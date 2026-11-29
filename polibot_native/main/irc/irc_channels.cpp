@@ -16,7 +16,8 @@ bool IRCClient::channel_event(const std::string& command, const std::vector<std:
         // with extended-join the account and the real name follow the channel
         const std::string channel = args.empty() ? trailing : args[0];
         if (cap_extended_join_ && cap_account_notify_ && args.size() > 1) learn_account(nick, user_host(hostmask), args[1]);
-        if (!channel.empty()) on_join(channel, nick, hostmask, from_me);
+        const std::string realname = !cap_extended_join_ || args.size() < 2 ? "" : args.size() > 2 ? args[2] : trailing;
+        if (!channel.empty()) on_join(channel, nick, hostmask, realname, from_me);
     } else if (command == "ACCOUNT") {
         if (cap_account_notify_ && learn_account(nick, user_host(hostmask), first)) grant_everywhere(nick);
     } else if (command == "CHGHOST") { // :nick!old@host CHGHOST <user> <host>
@@ -91,14 +92,15 @@ bool IRCClient::channel_event(const std::string& command, const std::vector<std:
         if (op >= 0) note_operator(subject, op == 1, ""); // an operator asks about the password itself
         if (op != 1 && is_report_channel(subject)) send_raw("MODE " + subject); // is the password set?
     } else if (command == "352") {
-        // <me> <channel> <user> <host> <server> <nick> <flags>
-        if (args.size() >= 7) on_who(args[1], args[2] + "@" + args[3], args[5], args[6]);
+        // <me> <channel> <user> <host> <server> <nick> <flags> :<hops> <real name>
+        const size_t space = trailing.find(' ');
+        if (args.size() >= 7) on_who(args[1], args[2] + "@" + args[3], args[5], args[6], space == std::string::npos ? "" : trailing.substr(space + 1));
     } else if (command == "354") {
-        // our WHOX question: <me> 616 <channel> <user> <host> <nick> <flags> <account>
+        // our WHOX question: <me> 616 <channel> <user> <host> <nick> <flags> <account> [:<real name>]
         if (args.size() >= 8 && args[1] == "616") {
             const std::string userhost = args[3] + "@" + args[4];
             if (cap_account_notify_) learn_account(args[5], userhost, args[7]);
-            on_who(args[2], userhost, args[5], args[6]);
+            on_who(args[2], userhost, args[5], args[6], args.size() > 8 ? args[8] : trailing);
         }
     } else if (command == "315") {
         if (!subject.empty()) {
@@ -106,6 +108,8 @@ bool IRCClient::channel_event(const std::string& command, const std::vector<std:
             review_modes(subject);
             finish_masskick(subject);
         }
+    } else if (command == "367" || command == "368" || command == "728" || command == "729") {
+        return on_ban_list(command, args, trailing);
     } else if (command == "324") {
         if (args.size() >= 3) {
             std::vector<std::string> modes(args.begin() + 2, args.end());
@@ -156,7 +160,17 @@ void IRCClient::on_channel_modes(const std::string& channel, const std::vector<s
     if (!fix.empty() && may_revert(channel)) send_raw("MODE " + channel + " " + fix);
 }
 
-void IRCClient::on_join(const std::string& channel, const std::string& nick, const std::string& hostmask, bool from_me) {
+void IRCClient::ask_who(const std::string& channel) {
+    const bool names = guardian_.akicks_name(name_, channel, "realname:");
+    bool whox;
+    {
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        whox = whox_ && cap_account_notify_;
+    }
+    send_raw("WHO " + channel + (!whox ? "" : names ? " %tcuhnfar,616" : " %tcuhnfa,616"));
+}
+
+void IRCClient::on_join(const std::string& channel, const std::string& nick, const std::string& hostmask, const std::string& realname, bool from_me) {
     const std::string key = irc_lower(channel);
     const bool reports = is_report_channel(channel);
     if (from_me) {
@@ -170,7 +184,7 @@ void IRCClient::on_join(const std::string& channel, const std::string& nick, con
         }
         log("Joined channel: " + channel);
         // hosts and ranks of those already there, and their accounts where the server can say
-        send_raw("WHO " + channel + (whox_ && cap_account_notify_ ? " %tcuhnfa,616" : ""));
+        ask_who(channel);
         return;
     }
     bool returning = false;
@@ -187,7 +201,7 @@ void IRCClient::on_join(const std::string& channel, const std::string& nick, con
         }
     }
     note_seen(nick, hostmask, 'j', channel, "");
-    for (const auto& act : guardian_.on_user_join(name_, channel, nick, hostmask, !returning && !reports)) {
+    for (const auto& act : guardian_.on_user_join(name_, channel, nick, hostmask, realname, !returning && !reports)) {
         execute_action(act);
     }
     if (!returning) note_presence(channel, nick, hostmask, true);
@@ -379,7 +393,10 @@ void IRCClient::on_mode(const std::string& channel, const std::vector<std::strin
                 }
             } else if (change.mode == 'm') {
                 it->second.moderated = change.add;
+            } else if (!change.add && (change.mode == 'b' || change.mode == 'q')) {
+                note_listed_ban(it->second, change, by);
             } else if (change.add && (change.mode == 'b' || change.mode == 'q') && !change.param.empty()) {
+                note_listed_ban(it->second, change, by);
                 const bool by_account = change.param.find_first_of("!@") == std::string::npos;
                 for (Member& m : it->second.members.all()) {
                     if (!m.userhost[0] || same(m.nick, me)) continue;
@@ -403,7 +420,8 @@ void IRCClient::on_mode(const std::string& channel, const std::vector<std::strin
     note_voice(channel, lost, true);
 }
 
-void IRCClient::on_who(const std::string& channel, const std::string& userhost, const std::string& nick, const std::string& flags) {
+void IRCClient::on_who(const std::string& channel, const std::string& userhost, const std::string& nick, const std::string& flags,
+                       const std::string& realname) {
     int my_op = -1;
     std::string pattern;
     bool collecting = false;
@@ -421,9 +439,16 @@ void IRCClient::on_who(const std::string& channel, const std::string& userhost, 
         if (collecting) pattern = masskick_.pattern;
     }
     if (my_op >= 0) note_operator(channel, my_op == 1, "");
-    if (!collecting || same(nick, me) || !wildcard_match(pattern, nick)) return;
     // channel operators and the bot's own staff are never swept
-    if (flags.find_first_of("~&@%") != std::string::npos) return;
+    const bool op = flags.find_first_of("~&@%") != std::string::npos;
+    AkickEntry listed;
+    if (!realname.empty() && !op && !same(nick, me) && !is_report_channel(channel) && can_act(channel) &&
+        guardian_.akick_match(name_, channel, "", "", realname, listed) &&
+        !security_mgr_.has_permission(name_, nick, nick + "!" + userhost, "mod", channel)) {
+        akick(channel, nick, listed);
+    }
+    if (!collecting || same(nick, me) || !wildcard_match(pattern, nick)) return;
+    if (op) return;
     if (security_mgr_.has_permission(name_, nick, nick + "!" + userhost, "mod", channel)) return;
 
     const size_t limit = g_settings.get()->masskick_max;

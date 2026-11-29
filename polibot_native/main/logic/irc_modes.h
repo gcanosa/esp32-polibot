@@ -11,6 +11,7 @@ struct ServerSupport {
     std::string param_modes = "k";     // always take a parameter
     std::string set_param_modes = "l"; // take one only when being set
     int max_modes = 3;                 // changes with a parameter in one MODE line
+    int ban_max = 0;                   // entries a channel's ban list holds (MAXLIST); 0 = not said
 
     void apply(const std::vector<std::string>& tokens);
     char mode_for_prefix(char symbol) const; // 0 if the character is not a member prefix

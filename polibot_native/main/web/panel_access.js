@@ -1,8 +1,8 @@
-// A channel's lists: auto-op, half-op and voice, and who is kicked on sight. Also the units of the timed voice.
+// A channel's lists: auto-op, half-op and voice, who the filters spare, and who is kicked on sight. Also the units of the timed voice.
 const TIME_UNITS = [['Minutes', 1], ['Hours', 60], ['Days', 1440]];
 
 // mode, name of the list, what is taken from somebody who holds it, the command that takes it
-const ACCESS_LISTS = [['o', 'Auto-Op', 'operator status', 'deop'], ['h', 'Auto Half-Op', 'half-operator status', 'dehalf'], ['v', 'Auto-Voice', 'voice', 'devoice']];
+const ACCESS_LISTS = [['o', 'Auto-Op', 'operator status', 'deop'], ['h', 'Auto Half-Op', 'half-operator status', 'dehalf'], ['v', 'Auto-Voice', 'voice', 'devoice'], ['x', 'Filter Exemption']];
 
 const listOf = mode => ACCESS_LISTS.find(([letter]) => letter === mode);
 
@@ -64,6 +64,7 @@ async function removeAccess(indices) {
   for (const e of entries) {
     if (!await changeAccess('access_del', e.mode, e.who)) return reloadChannel();
   }
+  if (!takeAway) return reloadChannel(); // an exemption gives no mode that could be taken
   // those who still hold it and have no other claim to it
   const holders = data.members.filter(m => m.nick !== data.me && covered.includes(m.nick) && m.modes.includes(mode)
     && !(mode === 'o' && m.admin_op) && !m.auto.some(i => !indices.includes(i) && data.access[i].mode === mode)).map(m => m.nick);

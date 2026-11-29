@@ -110,9 +110,19 @@ struct BotSettings {
     bool report_system = true;
     int report_per_minute = 20;
     int low_memory_kb = 20; // 0 = never report
+    // "history": what the bot did, kept to be looked up
+    bool history_enabled = true;
+    int history_max = 300;
+    int history_days = 90;
+    int history_save_minutes = 10;
+    // "recovery": holding the BOOT button gives the owner accounts the default password again
+    bool recovery_button = true;
+    int recovery_hold_seconds = 10;
 };
 
 BotSettings parse_bot_settings(const cJSON* root);
+// Writes the settings `root` names over `settings`; one with an unknown choice is left as it was
+void apply_bot_settings(const cJSON* root, BotSettings& settings);
 // Adds the value in effect for every setting that config.json leaves out
 void fill_bot_settings(cJSON* root);
 // Brings posted settings into range, so that what is stored is what the bot uses

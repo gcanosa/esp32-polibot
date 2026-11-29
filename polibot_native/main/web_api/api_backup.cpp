@@ -29,6 +29,7 @@ static std::string validate_restore(const cJSON* config) {
     if (problem.empty() && wifi) problem = validate_wifi_config(wifi);
     cJSON* guardian = cJSON_GetObjectItemCaseSensitive(config, "guardian");
     if (problem.empty() && guardian) problem = validate_guardian_config(guardian);
+    if (problem.empty()) problem = validate_notice_config(config);
     if (!problem.empty()) return problem;
     cJSON* user = nullptr;
     cJSON_ArrayForEach(user, cJSON_GetObjectItemCaseSensitive(config, "users")) {

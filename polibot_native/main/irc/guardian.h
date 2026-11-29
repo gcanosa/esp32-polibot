@@ -13,6 +13,7 @@
 #include "irc_masks.h"
 #include "irc_text.h"
 #include "rate_limits.h"
+#include "filters.h"
 
 struct GuardianAction {
     // "kick", "ban", "quiet", "warn", "report", "lockdown", "akick", "mode", "notice", "privmsg"
@@ -57,6 +58,8 @@ struct ChannelGuardianConfig {
     bool topic_lock = false; // the topic below is put back when somebody else changes it
     std::string topic;
     std::string mode_lock; // modes kept set or unset, like "+nt-s"; "" = none
+    std::string filters;   // this channel's own filter settings, as clean_filters writes them; "" = none
+    std::shared_ptr<const FilterRules> rules; // worked out from them; null where there are none
 };
 
 // What the connection knows about a line and its sender
@@ -96,7 +99,10 @@ public:
     std::vector<std::string> get_global_badwords();
     AutoModeRules auto_modes(const std::string& network, const std::string& channel); // nothing is copied
 
-    // The auto-op, half-op and voice lists (guardian_access.cpp). Changes are saved at once.
+    // The filter settings in effect in a channel: its own over the general ones. Never null.
+    std::shared_ptr<const FilterRules> filters(const std::string& network, const std::string& channel);
+
+    // The auto-op, half-op, voice and exemption lists (guardian_access.cpp). Changes are saved at once.
     uint8_t listed_modes(const std::string& network, const std::string& channel, const std::string& hostmask,
                          const std::string& account, const std::string& user);
     std::vector<std::string> access_entries(const std::string& network, const std::string& channel, char mode);
@@ -105,7 +111,11 @@ public:
     bool remove_access(const std::string& network, const std::string& channel, char mode, const std::string& who);
 
     std::vector<AkickEntry> get_akicks();
-    bool akick_match(const std::string& network, const std::string& channel, const std::string& hostmask, AkickEntry& out);
+    // account and realname are "" when unknown
+    bool akick_match(const std::string& network, const std::string& channel, const std::string& hostmask, const std::string& account,
+                     const std::string& realname, AkickEntry& out);
+    // True if an entry for this channel names people so: "account:" or "realname:"
+    bool akicks_name(const std::string& network, const std::string& channel, const char* kind);
     // Adds or replaces; false if the list is full or could not be saved
     bool add_akick(const AkickEntry& entry);
     // Removes the entries of this network and channel ("" = the all-channel ones) with this mask
@@ -114,7 +124,8 @@ public:
     std::vector<GuardianAction> inspect_message(const std::string& network, const std::string& channel, const std::string& nick, const std::string& hostmask,
                                                 const std::string& message, const LineContext& line);
     // count_for_raid is false for users coming back from a netsplit
-    std::vector<GuardianAction> on_user_join(const std::string& network, const std::string& channel, const std::string& nick, const std::string& hostmask, bool count_for_raid);
+    std::vector<GuardianAction> on_user_join(const std::string& network, const std::string& channel, const std::string& nick, const std::string& hostmask,
+                                             const std::string& realname, bool count_for_raid);
     // Floods by one user. A nickname change is judged in every channel given; a join, part or quit in
     // one channel, where something is only done on a join, while they are there to be removed.
     std::vector<GuardianAction> on_nick_change(const std::string& network, const std::vector<std::string>& channels, const std::string& nick, const std::string& hostmask);
@@ -125,22 +136,11 @@ private:
     SecurityManager& security_mgr_;
     std::mutex mutex_;
 
-    // Global settings
-    bool flood_enabled_ = true;
-    int flood_max_lines_ = 4;
-    int flood_time_window_ = 4;
-    std::string flood_action_ = "kick";
+    // Global settings; what the filters do is in filters_, what they say here
+    std::shared_ptr<const FilterRules> filters_ = std::make_shared<FilterRules>(); // the general ones
     std::string flood_kick_reason_ = "Flood protection triggered";
-
-    bool caps_enabled_ = false;
-    int caps_min_length_ = 15;
-    int caps_threshold_ = 75;
-    std::string caps_action_ = "warn";
     std::string caps_kick_reason_ = "Excessive caps detected";
-
-    bool badwords_enabled_ = true;
     std::vector<std::string> global_badwords_;
-    std::string badwords_action_ = "kick";
     std::string badwords_kick_reason_ = "Forbidden term detected";
 
     bool auto_op_admins_ = true;
@@ -160,6 +160,9 @@ private:
 
     // The stored rules that apply, or null for the defaults
     const ChannelGuardianConfig* find_channel_locked(const std::string& network, const std::string& channel) const;
+    const std::shared_ptr<const FilterRules>& filters_locked(const std::string& network, const std::string& channel) const;
+    // Staff, and those on the channel's exemption list: the filters leave them alone
+    bool spared(const std::string& network, const std::string& nick, const std::string& hostmask, const std::string& channel);
     void load_access_locked(const cJSON* guardian);
     bool save_access(const PsramVector<AccessEntry>& entries); // call without holding mutex_
     // The action a rule asks for, with "escalate" turned into this offender's next step

@@ -1,4 +1,4 @@
-// GuardianEngine: the auto-op, half-op and voice lists, kept under guardian.access in config.json
+// GuardianEngine: the auto-op, half-op, voice and exemption lists, kept under guardian.access in config.json
 #include "guardian.h"
 #include "irc_masks.h"
 
@@ -49,7 +49,7 @@ std::vector<std::string> GuardianEngine::access_entries(const std::string& netwo
 std::string GuardianEngine::add_access(const std::string& network, const std::string& channel, char mode, const std::string& who) {
     const std::string problem = access_problem(who);
     if (!problem.empty()) return problem;
-    if (!is_channel_name(channel) || !is_list_mode(mode)) return "Name a channel and one of operator, half-operator or voice.";
+    if (!is_channel_name(channel) || !is_list_mode(mode)) return "Name a channel and one of operator, half-operator, voice or exemption.";
     std::lock_guard<std::mutex> saving(access_saving_);
     AccessList next;
     {

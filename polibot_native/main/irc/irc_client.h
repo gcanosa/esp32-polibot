@@ -25,6 +25,7 @@
 #include "floating_limit.h"
 #include "members.h"
 #include "outbox.h"
+#include "notices.h"
 
 struct ChannelDetail {
     std::string network;
@@ -37,6 +38,24 @@ struct ChannelDetail {
     bool entry_enabled;
     std::string entry_msg;
     bool lockdown;
+};
+
+// One entry of a channel's ban or mute list as the server has it
+struct ListedBan {
+    char mode; // 'b' or 'q'
+    char mask[128];
+    char by[64];  // who set it, "" if the server does not say
+    int64_t when; // wall clock, 0 = not said
+};
+
+// The server's lists of one channel, asked for from the panel
+struct ServerBans {
+    static constexpr size_t MAX = 150; // kept; more are counted
+    PsramVector<ListedBan> entries, loading;
+    int waiting = 0; // lists still to end
+    bool loaded = false;
+    size_t total = 0, loading_total = 0;
+    int64_t asked = -10; // seconds
 };
 
 struct ChannelState {
@@ -61,6 +80,10 @@ struct ChannelState {
     std::string topic;       // as the server has it
     int reverts = 0;         // of locked modes or topic, in the minute that began at reverts_since
     int64_t reverts_since = -60;
+    ServerBans bans;
+    // Announcements
+    uint32_t spoken = 0; // lines said here by others
+    std::vector<AnnounceTimer> announced;
 };
 
 struct PendingJoin {
@@ -117,7 +140,15 @@ public:
     // Copies of who is there and what is known; false if the bot is not in the channel
     bool channel_snapshot(const std::string& channel, PsramVector<Member>& members, int& op, std::string& topic, bool& halfops);
     bool is_mute(const std::string& mode); // a recorded "+x ..." change that this network uses to mute
-    std::pair<bool, std::string> lift_ban(const std::string& channel, const std::string& mode); // one the bot placed
+    // One the bot placed, or one on the server's list as last asked for
+    std::pair<bool, std::string> lift_ban(const std::string& channel, const std::string& mode);
+    bool request_ban_list(const std::string& channel); // false if the bot is not there
+    // A copy of what the server said; `most` is the list's size on the server (0 = not said)
+    bool ban_list_snapshot(const std::string& channel, ServerBans& out, int& most);
+    // Asks who is there, with real names where the auto-kick list needs them
+    void ask_who(const std::string& channel);
+    // "" = everybody there
+    void sweep_akicks(const std::string& channel, const std::string& only = "");
 
     // Logs the event and tells the report channel, if there is one
     void report(ReportKind kind, const std::string& text); // waits for the connection task to send it
@@ -155,6 +186,7 @@ private:
     int64_t last_activity_ = 0;
     int64_t last_ctcp_reply_ = -100;
     int64_t last_tick_ = 0;
+    int64_t announce_check_ = 0;
 
     Outbox outbox_; // lines waiting their turn (guarded by io_mutex_)
 
@@ -229,14 +261,21 @@ private:
     // Channel members
     bool channel_event(const std::string& command, const std::vector<std::string>& args, const std::string& trailing,
                        const std::string& nick, const std::string& hostmask, bool from_me);
-    void on_join(const std::string& channel, const std::string& nick, const std::string& hostmask, bool from_me);
+    void on_join(const std::string& channel, const std::string& nick, const std::string& hostmask, const std::string& realname, bool from_me);
     void on_kick(const std::string& channel, const std::string& victim, const std::string& by, const std::string& reason, bool me);
     void on_quit_or_nick(bool quit, const std::string& nick, const std::string& hostmask, const std::string& detail, bool from_me);
     void on_mode(const std::string& channel, const std::vector<std::string>& modes, const std::string& by, const std::string& by_hostmask);
     void on_names(const std::string& channel, const std::string& names);
     void on_host_change(const std::string& nick, const std::string& hostmask, const std::string& userhost); // CHGHOST
     void on_nicks_gone(const std::string& list); // MONITOR says these left: ours is taken back
-    void on_who(const std::string& channel, const std::string& userhost, const std::string& nick, const std::string& flags);
+    void on_who(const std::string& channel, const std::string& userhost, const std::string& nick, const std::string& flags,
+                const std::string& realname);
+    bool on_ban_list(const std::string& command, const std::vector<std::string>& args, const std::string& trailing); // 367, 368, 728, 729
+    void note_listed_ban(ChannelState& state, const ModeChange& change, const std::string& by); // state_mutex_ held
+
+    // Custom replies and announcements (irc_notices.cpp)
+    void note_spoken(const std::string& channel);
+    void announce(); // from tick()
 
     // Automatic modes (irc_automodes.cpp)
     void grant_modes(const std::string& channel, const std::string& only, bool everyone);
@@ -276,7 +315,7 @@ private:
     std::string mask_for(const std::string& target);
     void raid_lockdown(const GuardianAction& act);
     __attribute__((noinline)) void remove_or_mute(const GuardianAction& act);
-    void sweep_akicks(const std::string& channel);
+    __attribute__((noinline)) void akick(const std::string& channel, const std::string& nick, const AkickEntry& listed);
     void lift_expired_bans();
     void finish_masskick(const std::string& channel);
 
@@ -320,6 +359,7 @@ private:
     __attribute__((noinline)) bool masskick_command(Command& c);
     __attribute__((noinline)) bool admin_command(Command& c);
     __attribute__((noinline)) bool ota_command(Command& c);
+    __attribute__((noinline)) bool custom_command(Command& c);
     bool set_autojoin(const std::string& channel, bool wanted, const std::string& key);
     bool admit_command(const Command& c);
     void confirm(Command& c, const std::string& channel, const std::string& done);

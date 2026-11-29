@@ -1,8 +1,8 @@
 {
- "version": "0.3.1",
+ "version": "0.3.2",
  "board": "esp32s3-n16r8",
- "file": "polibot-0.3.1-update.bin",
- "size": 1994320,
- "sha256": "f3e08bfab700d9f0a7ed7652d5575cad3e1191c267761c84f263c6130c463296",
- "notes": "ESP-IDF 6.1.1, about 18 KB more free RAM, a lighter web LED, and cut-off web requests refused."
+ "file": "polibot-0.3.2-update.bin",
+ "size": 2046400,
+ "sha256": "1d7dd04d5e1652abd47f3301d294d54441f16c081497e73d528e4637e169faf7",
+ "notes": "Exempt lists and per-channel filters, auto-kick by account or real name, server ban list, moderation history, custom replies, announcements, owner password reset by BOOT button."
 }

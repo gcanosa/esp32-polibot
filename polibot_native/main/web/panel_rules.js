@@ -91,6 +91,11 @@ const FORMS = {
       int('max_total', 'Waiting in Total', 1, 150), int('keep_days', 'Discard After (days)', 1, 365)] },
     { title: 'Topic and Mode Locks', section: 'locks', note: 'What is locked is set per channel under Channels.', fields: [
       int('reverts_per_minute', 'Most Times Put Back per Minute and Channel', 1, 20)] },
+    { title: 'Moderation History', section: 'history', note: 'Kicks, bans, warnings, raids and the commands staff used, to look up on the History tab.', fields: [
+      bool('enabled', 'Keep a History'), int('max_entries', 'Entries Kept', 50, 400), int('keep_days', 'Forget After (days)', 1, 365),
+      int('save_minutes', 'Save to Flash Every (minutes)', 1, 1440)] },
+    { title: 'Password Recovery', section: 'recovery', note: 'Holding the BOOT button on the board while it runs gives every owner account the default password, which then has to be replaced at once. Do not hold it while restarting: that starts the loader instead.', fields: [
+      bool('button', 'Reset by BOOT Button'), int('hold_seconds', 'Hold It For (seconds)', 5, 60)] },
     { title: 'Reliability', section: 'health', note: 'A device whose IRC connection, main loop or web panel hangs restarts by itself; the event log keeps what led to it.', fields: [
       int('stuck_minutes', 'Restart When Unresponsive For (minutes, 0 = never)', 0, 60)] },
     { title: 'Alerts Outside IRC', section: 'alerts', note: 'Sent to a webhook or an ntfy topic, for what the report channel cannot tell. A saved address reads as ********.',
@@ -273,7 +278,8 @@ async function addAkick() {
   const val = id => document.getElementById(id).value.trim();
   let mask = val('akick-mask');
   if (!mask) return;
-  if (!mask.includes('!')) mask = mask.includes('@') ? '*!' + mask : mask + '!*@*';
+  const named = /^(account|realname):/i.test(mask); // checked by the device
+  if (!named && !mask.includes('!')) mask = mask.includes('@') ? '*!' + mask : mask + '!*@*';
   if (/\s/.test(mask) || !/[^*?!@.~]/.test(mask)) return alert('The mask must name a nick or a host, without spaces.');
   const entry = { network: val('akick-network'), channel: val('akick-channel') ? withHash(val('akick-channel')) : '', mask, reason: val('akick-reason') };
   if (await changeAkicks(all => [...all, entry])) {

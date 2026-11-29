@@ -6,9 +6,10 @@
 #include <utility>
 #include <vector>
 
-constexpr uint8_t AUTO_OP = 1, AUTO_HALFOP = 2, AUTO_VOICE = 4;
+// the last is no mode: those listed under 'x' are spared by the filters
+constexpr uint8_t AUTO_OP = 1, AUTO_HALFOP = 2, AUTO_VOICE = 4, AUTO_EXEMPT = 8;
 
-uint8_t auto_bit(char mode); // the bit of 'o', 'h' or 'v'; owner and admin count as 'o'; 0 for any other
+uint8_t auto_bit(char mode); // the bit of 'o', 'h', 'v' or the list 'x'; owner and admin count as 'o'; 0 for any other
 
 // "+ovv amy bo cy": the mode lines for these (letter, nickname) pairs, at most per_line in each
 std::vector<std::string> grant_lines(const std::vector<std::pair<char, std::string>>& grants, size_t per_line);

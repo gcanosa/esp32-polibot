@@ -1,7 +1,7 @@
 #pragma once
 
-// Who gets operator, half-operator or voice in a channel without asking. Every entry belongs to one
-// channel of one network. Fixed-size records in external RAM. No locking: the owner does that.
+// Who gets operator, half-operator or voice in a channel without asking, and who is spared by its
+// filters. Every entry belongs to one channel of one network. Fixed-size records in external RAM. No locking: the owner does that.
 #include <cstdint>
 #include <string>
 #include <vector>
@@ -11,7 +11,7 @@ struct AccessEntry {
     char network[33];
     char channel[65];
     char who[96]; // a "nick!user@host" mask, "user:<account of the bot>", or a services account
-    char mode;    // 'o', 'h' or 'v'
+    char mode;    // 'o', 'h' or 'v', or 'x' for exempt from the filters
 };
 
 // "user@host" as a full mask; anything else as typed
@@ -24,7 +24,7 @@ std::string access_problem(const std::string& who);
 // Whether one entry means this person; account and user are "" when unknown
 bool access_means(const std::string& who, const std::string& hostmask, const std::string& account, const std::string& user);
 
-inline bool is_list_mode(char mode) { return mode == 'o' || mode == 'h' || mode == 'v'; }
+inline bool is_list_mode(char mode) { return mode == 'o' || mode == 'h' || mode == 'v' || mode == 'x'; }
 
 class AccessList {
 public:

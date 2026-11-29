@@ -34,6 +34,12 @@ esp_err_t WebServer::api_action_handler(httpd_req_t* req) {
         return send_message(req, 200, "Test alert queued: the event log says whether it arrived.");
     }
 
+    if (action == "history" || action == "history_clear") {
+        const esp_err_t result = history_action(req, p, action, has_auth ? user.username : "", user_level);
+        cJSON_Delete(p);
+        return result;
+    }
+
     if (action == "rehash" || action == "reconnect" || action == "reboot" || action == "clear_logs") {
         if (user_level < get_role_level("admin")) {
             cJSON_Delete(p);
@@ -63,7 +69,7 @@ esp_err_t WebServer::api_action_handler(httpd_req_t* req) {
 
     const bool lists = action == "access_add" || action == "access_del";
     if (lists || action == "chan_lockdown" || action == "chan_unlock" || action == "chan_limit_update" || action == "save_chan_config" ||
-        action == "channel_view" || action == "ban_lift") {
+        action == "channel_view" || action == "ban_lift" || action == "ban_list") {
         cJSON* ch_i = cJSON_GetObjectItemCaseSensitive(p, "channel");
         std::string ch = (ch_i && ch_i->valuestring) ? ch_i->valuestring : "";
 
@@ -89,6 +95,12 @@ esp_err_t WebServer::api_action_handler(httpd_req_t* req) {
             const esp_err_t result = access_action(req, p, *client, ch, user.username, action == "access_add");
             cJSON_Delete(p);
             return result;
+        }
+
+        if (action == "ban_list") {
+            cJSON_Delete(p);
+            if (!client->request_ban_list(ch)) return send_message(req, 400, "The bot is not in this channel.");
+            return send_message(req, 200, "Asked the server for its list.");
         }
 
         if (action == "channel_view" || action == "ban_lift") {
@@ -165,6 +177,9 @@ esp_err_t WebServer::api_action_handler(httpd_req_t* req) {
                         return send_message(req, 400, "Only plain channel modes can be locked, such as +nt-s (no ranks, lists, keys or limits).");
                     }
                 }
+
+                cJSON* filters = cJSON_GetObjectItemCaseSensitive(c_obj, "filters"); // {} = all as the general settings say
+                if (admin && cJSON_IsObject(filters)) cfg.filters = clean_filters(filters);
 
                 g_guardian.save_channel_config(net, ch, cfg);
                 client->check_and_update_dynamic_limit(ch);

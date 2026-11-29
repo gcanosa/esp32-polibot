@@ -4,6 +4,7 @@
 #include "command_help.h"
 #include "system_info.h"
 #include "ntp_manager.h"
+#include "notice_store.h"
 #include <esp_timer.h>
 #include <esp_system.h>
 #include <esp_app_desc.h>
@@ -98,6 +99,16 @@ bool IRCClient::info_command(Command& c) {
                                           in_channel && !by_notice ? 0 : help_level(c), esp_app_get_description()->version)) {
             if (by_notice) send_notice(sender_nick, line);
             else send_privmsg(reply_target, line);
+        }
+        // the owner's own replies, after the list
+        if (c.args.empty()) {
+            const auto own = g_notices.names(name_, c.is_pm ? "" : c.target);
+            std::string line = "Also:";
+            for (const auto& name : own) line += " " + cfg->cmd_prefix + name;
+            if (!own.empty()) {
+                if (by_notice) send_notice(sender_nick, line.substr(0, 400));
+                else send_privmsg(reply_target, line.substr(0, 400));
+            }
         }
         return true;
     }

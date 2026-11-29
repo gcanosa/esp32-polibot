@@ -36,6 +36,9 @@ EMBEDDED(panel_access_js_gz);
 EMBEDDED(panel_update_js_gz);
 EMBEDDED(panel_channel_js_gz);
 EMBEDDED(panel_sessions_js_gz);
+EMBEDDED(panel_filters_js_gz);
+EMBEDDED(panel_history_js_gz);
+EMBEDDED(panel_notices_js_gz);
 
 namespace {
 
@@ -70,6 +73,9 @@ const Asset ASSETS[] = {
     {"/panel_update.js", JS, panel_update_js_gz_start, panel_update_js_gz_end, true},
     {"/panel_channel.js", JS, panel_channel_js_gz_start, panel_channel_js_gz_end, true},
     {"/panel_sessions.js", JS, panel_sessions_js_gz_start, panel_sessions_js_gz_end, true},
+    {"/panel_filters.js", JS, panel_filters_js_gz_start, panel_filters_js_gz_end, true},
+    {"/panel_history.js", JS, panel_history_js_gz_start, panel_history_js_gz_end, true},
+    {"/panel_notices.js", JS, panel_notices_js_gz_start, panel_notices_js_gz_end, true},
     {"/theme.js", JS, theme_js_gz_start, theme_js_gz_end, true},
     {"/logo.webp", "image/webp", logo_webp_start, logo_webp_end, false},
     {"/board.webp", "image/webp", board_webp_start, board_webp_end, false},

@@ -116,6 +116,7 @@ esp_err_t WebServer::api_config_post_handler(httpd_req_t* req) {
     cJSON* guardian_i = cJSON_GetObjectItemCaseSensitive(p, "guardian");
     if (invalid.empty() && guardian_i) invalid = validate_guardian_config(guardian_i);
     if (invalid.empty()) invalid = validate_bot_config(p);
+    if (invalid.empty()) invalid = validate_notice_config(p);
     if (!invalid.empty()) {
         cJSON_Delete(p);
         return send_message(req, 400, invalid);

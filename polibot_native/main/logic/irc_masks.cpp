@@ -1,6 +1,9 @@
 #include "irc_masks.h"
+#include <algorithm>
 #include <cctype>
 #include <sstream>
+#include <cstring>
+#include <strings.h>
 
 bool wildcard_match(const std::string& pattern, const std::string& text) {
     size_t p = 0, t = 0, match = 0;
@@ -65,4 +68,22 @@ bool is_netsplit_reason(const std::string& reason) {
         return dot != std::string::npos && dot > 0 && s.back() != '.' && s.find_first_of(":/@!?,") == std::string::npos;
     };
     return server(a) && server(b);
+}
+
+static bool starts(const std::string& mask, const char* prefix) { return strncasecmp(mask.c_str(), prefix, strlen(prefix)) == 0; }
+
+bool akick_by_name(const std::string& mask) { return starts(mask, "account:") || starts(mask, "realname:"); }
+
+bool akick_mask_ok(const std::string& mask) {
+    if (mask.find(' ') != std::string::npos) return false;
+    if (!akick_by_name(mask)) return mask_is_specific(mask);
+    const std::string name = mask.substr(mask.find(':') + 1);
+    const size_t wild = std::count(name.begin(), name.end(), '*') + std::count(name.begin(), name.end(), '?');
+    return !name.empty() && (!wild || name.size() - wild >= 3);
+}
+
+bool akick_means(const std::string& mask, const std::string& hostmask, const std::string& account, const std::string& realname) {
+    if (!akick_by_name(mask)) return !hostmask.empty() && wildcard_match(mask, hostmask);
+    const std::string& value = starts(mask, "account:") ? account : realname;
+    return !value.empty() && wildcard_match(mask.substr(mask.find(':') + 1), value);
 }

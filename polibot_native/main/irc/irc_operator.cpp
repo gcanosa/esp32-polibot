@@ -101,6 +101,8 @@ void IRCClient::on_operator(const std::string& channel) {
         }
     }
     sweep_akicks(channel);
+    // real names are not kept: those there are asked about again
+    if (guardian_.akicks_name(name_, channel, "realname:")) ask_who(channel);
     review_modes(channel);
     enforce_locks(channel);
 }
@@ -184,5 +186,6 @@ void IRCClient::tick() {
     for (const auto& channel : limits) check_and_update_dynamic_limit(channel);
     for (const auto& look : looks) grant_modes(look.first, "", look.second);
     lift_expired_bans();
+    announce();
     flush_reports();
 }

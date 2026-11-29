@@ -20,3 +20,10 @@ bool is_channel_name(const std::string& name);
 std::string ban_mask(const std::string& target, const std::string& userhost, const std::string& style);
 
 bool is_netsplit_reason(const std::string& reason); // "irc.a.net irc.b.net"
+
+// An auto-kick entry is a hostmask, "account:<services account>" or "realname:<real name>", all with
+// wildcards. The last two need three plain characters if they have any, so they cannot match everybody.
+bool akick_by_name(const std::string& mask); // "account:..." or "realname:..."
+bool akick_mask_ok(const std::string& mask);
+// account and realname are "" when unknown; an unknown value matches nothing
+bool akick_means(const std::string& mask, const std::string& hostmask, const std::string& account, const std::string& realname);

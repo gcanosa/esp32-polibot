@@ -45,7 +45,7 @@ constexpr Command COMMANDS[] = {
     {"ban", "", 75, "[#chan] <nick|mask> [time]", "Ban, for good or for a time such as 2h or 7d. A nick is banned by host.", "#polibot troll 2h"},
     {"kickban", "kb", 75, "[#chan] <nick> [time] [reason]", "Ban a user by host and kick them.", "#polibot troll 2h Please behave"},
     {"unban", "", 75, "[#chan] <nick|mask>", "Remove a ban, also the ones I set against a nickname.", "#polibot *@bad.example"},
-    {"akick", "", 75, "[#chan|*] list | add <nick|mask> [reason] | del <nick|mask>", "The saved list of who is banned and kicked on sight.", "#polibot add *@bad.example spam"},
+    {"akick", "", 75, "[#chan|*] list | add <nick|mask> [reason] | del <nick|mask>", "Banned and kicked on sight. A mask may be account:<name> or realname:<pattern>.", "#polibot add *@bad.example spam"},
     {"dynlimit", "limit", 75, "[#chan] <on [slots]|off|slots>", "Floating channel limit: +l gradually follows the user count plus free slots.", "#polibot on 3"},
     {"lockdown", "", 75, "[#chan]", "Emergency: moderated and invite only (+mi).", "#polibot"},
     {"unlock", "", 75, "[#chan]", "End a lockdown (-mi).", "#polibot"},
@@ -54,6 +54,7 @@ constexpr Command COMMANDS[] = {
     {"autoop", "", 75, "[#chan] [list|add <who>|del <who>]", "This channel's auto-op list. Who: a hostmask, a services account, user:<bot account>, or a nick here.", "#polibot add alice"},
     {"autohop", "autohalf autohalfop", 75, "[#chan] [list|add <who>|del <who>]", "This channel's auto half-operator list.", "#polibot add *!*@staff.example"},
     {"autovoice", "", 75, "[#chan] [list|add <who>|del <who>]", "This channel's auto-voice list.", "#polibot add user:bob"},
+    {"exempt", "", 75, "[#chan] [list|add <who>|del <who>]", "Who this channel's filters leave alone. Who: as for autoop.", "#polibot add alice"},
     {"timevoice", "timedvoice", 75, "[#chan] [on|off|<time>]", "Voice for those who have stayed a while, such as 10m, 2h or 3d.", "#polibot 30m"},
     {"topiclock", "", 75, "[#chan] [on|off|<topic>]", "Keep a topic: the present one with 'on', or the one given.", "#polibot Welcome, read the rules"},
     {"modelock", "", 75, "[#chan] [<modes>|off]", "Keep channel modes set or unset.", "#polibot +nt-s"},
@@ -86,6 +87,10 @@ bool is_called(const Command& c, const std::string& word) {
 }
 
 } // namespace
+
+bool is_command(const std::string& word) {
+    return std::any_of(std::begin(COMMANDS), std::end(COMMANDS), [&](const Command& c) { return is_called(c, word); });
+}
 
 std::vector<std::string> help_text(const std::string& topic, const std::string& prefix, const std::string& bot_nick,
                                    int role_level, const std::string& version) {

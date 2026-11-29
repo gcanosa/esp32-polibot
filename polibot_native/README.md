@@ -1,6 +1,6 @@
 # PoliBOT Sentry - ESP32-S3 Native C/C++ Firmware (ESP-IDF)
 
-Current version: **0.2.0** (see [CHANGELOG.md](CHANGELOG.md)). Target board: **ESP32-S3-DevKitC-1 with WROOM-1-N16R8** (16 MB flash, 8 MB octal PSRAM).
+Current version: **0.3.2** (see [CHANGELOG.md](CHANGELOG.md)). Target board: **ESP32-S3-DevKitC-1 with WROOM-1-N16R8** (16 MB flash, 8 MB octal PSRAM).
 
 High-performance, hardware-accelerated C/C++ firmware: **PoliBOT Sentry**, engineered for the **ESP32-S3** microcontroller.
 
@@ -20,9 +20,9 @@ High-performance, hardware-accelerated C/C++ firmware: **PoliBOT Sentry**, engin
 
 ## Architecture & Performance Highlights
 
-- **Hardware-Accelerated SHA-256**: Leverages the ESP32-S3 cryptographic hardware acceleration engine (`mbedtls_sha256`) for sub-millisecond password hashing.
-- **Zero-Copy IRC Protocol Engine**: Incoming lines are parsed in-place using static buffers—no heap thrashing and **zero garbage collection freezes** during massive clone/botnet raids.
-- **Embedded Web Control Panel**: The complete 38 KB SPA dashboard (`web/index.html`) is compiled directly into flash ROM symbols (`EMBED_TXTFILES`), serving instantly with zero filesystem reads.
+- **Hardware-Accelerated SHA-256**: Password hashing uses the ESP32-S3 cryptographic hardware (PSA Crypto, `psa_hash_compute`).
+- **Compact IRC Engine**: Each network has its own task, which handles the server's lines as they arrive. Large or rarely used data is kept in external RAM, and the saved lists have fixed upper sizes.
+- **Embedded Web Control Panel**: The pages in `web/` (HTML, style sheets and one script per subject) are packed with gzip while building, compiled into the firmware and sent straight from flash.
 - **NTP Network Time & Automatic Timezone Sync**: Synchronizes with atomic NTP servers (`pool.ntp.org`) on boot, with customizable city/country presets and POSIX daylight saving rules.
 - **Dual-Core FreeRTOS Multithreading**: Sentry & network tasks run on Core 0 while crypto, display, and maintenance run on Core 1.
 - **SPIFFS Persistent Storage**: Configuration is saved to its own flash partition (`/spiffs/config.json`), written to a temporary file and swapped in so a power cut cannot leave it half-written. It survives reboots, OTA updates, rollbacks and `idf.py flash`; only `idf.py erase-flash` removes it.
@@ -45,7 +45,7 @@ and `web/` (the pages). Large or rarely used data is kept in PSRAM.
 | **IRC Engine** | `main/irc/irc_*.cpp` | One task per network (TLS or TCP), operator status, protection actions, report channel, dynamic floating limits (`+l`). |
 | **IRC Commands** | `main/irc/commands*.cpp`, `command_help.*` | The command set, one file per group. |
 | **Logic** | `main/logic/` | Masks, channel modes and mode locks, spam detection, member lists, auto-op and voice lists, rate limits, send pacing, the kept log and the `.local` answer. |
-| **Memory** | `main/memory/` | `seen`, `tell`, placed bans and earned voice, saved in the settings partition. |
+| **Memory** | `main/memory/` | `seen`, `tell`, placed bans, earned voice and the moderation history, saved in the settings partition. |
 | **Bot Settings** | `main/bot_settings.*` | Every behaviour setting described once: loading, ranges and the panel's values. |
 | **OTA Manager** | `main/ota_manager.cpp`, `.h` | Dual-slot firmware updates by web upload or URL download, with automatic rollback. |
 | **Update Checker** | `main/update_checker.cpp`, `logic/releases.*` | Signed online releases: check, notice and upgrade. |
@@ -309,13 +309,35 @@ While connecting, the bot tries the network's **Alternative Nickname** at once; 
 
 - **Operator status.** The bot tracks it. When it is missing, it sends the network's *Ask for Operator Status* command (by default `PRIVMSG ChanServ :OP {channel}`) and repeats it every five minutes. Channel operators are spared by the filters.
 - **Rejoining.** After a kick, or when a channel is invite-only, full, keyed or has banned it, the bot tries again with growing delays and asks the services for an invitation or unban.
-- **Filters** (flood, forbidden words, capitals) check every channel message and notice from people without a staff role, commands included. Each can warn, kick, ban, mute, escalate (warn, then mute, then ban, by default) or only report.
+- **Filters** (flood, forbidden words, capitals) check every channel message and notice from people without a staff role or an [exemption](#exemptions-and-filters-per-channel), commands included. Each can warn, kick, ban, mute, escalate (warn, then mute, then ban, by default) or only report.
 - **Raids.** Many joins at once, or the same text from several users, are reported. To lock channels down automatically, change it under **Guardian Rules > Raid Protection**. Users returning from a netsplit are not counted.
 - **Bans** aim at the host (`*!*@host`) unless the host is shared with the bot. `ban troll 2h` and `quiet troll 30m` end by themselves; `unban troll` lifts what the bot set against that nickname.
-- **Auto-kick list.** `akick #chan add *@bad.example reason`, or the panel. Matching users are banned and kicked on sight; staff are spared.
+- **Auto-kick list.** `akick #chan add *@bad.example reason`, or the panel. Matching users are banned and kicked on sight; staff are spared. Besides a nickname or mask, an entry may be `account:name` (signed in to services with it) or `realname:*pattern*` (`?` stands for a space); both ban the person's host, and wildcards need three other characters. Accounts need a server that reports them. Real names are seen as people join where the server offers `extended-join`, and when the bot joins, is opped or the entry is added.
 - **Floating limit (`+l`).** Looked at every 30 seconds, not on every join, so a flood runs into the limit and the channel grows only a margin at a time. The limit is the users present plus the channel's free places (never below its lowest limit, both under **Channel Sentry**), raised with a little headroom, and lowered in steps only after it has been too high for five minutes. After joining a channel the bot removes `+l` and sets none for three minutes, so that everyone can come back after a restart or a netsplit; users lost in a netsplit stay counted for up to 30 minutes. The timings are under **Bot Behaviour > Floating Channel Limit**.
 - **Muting and banning** take voice away first, since some servers let voiced users talk through them.
 - **Pacing.** Lines are sent a few at once and then one per second, moderation first. Commands from people without a role are limited, and too many failed passwords pause a host or web address.
+
+## Exemptions and Filters per Channel
+
+**Exemptions.** `exempt #chan add <who>`, or **Members & Access > Access Lists**. The filters of that channel (flood, words, links, highlight, capitals, repeated text, nickname change, join and part flood, and the join flood count) leave those listed alone. An exemption gives no rights, and the auto-kick list and commands such as `masskick` still apply. Entries are written as in the [automatic lists](#automatic-operator-half-op-and-voice) and count towards the same 200.
+
+**Filters of a channel's own.** **Members & Access > Filters** sets what differs there from **Guardian Rules**: actions, thresholds, allowed domains, and switching filters on or off. A field left empty follows the general setting, also when that changes later. The reasons shown, the lockdown modes and the ban and mute lengths are general.
+
+## Server Ban List
+
+**Members & Access > Bans & Mutes > Load Server List** asks the server for the channel's bans (and its mute list, where mutes are `+q`), whoever set them. Administrators can lift any of them, moderators the mutes. Up to 150 are shown, with the total and, where the server says it, how many it holds.
+
+## Moderation History
+
+The **History** tab lists kicks, bans, warnings, lockdowns and the commands staff used, newest first, with a search. It is kept in flash (300 entries and 90 days by default, 400 at most; **Bot Behaviour > Moderation History**), saved every 10 minutes and before a restart: a power cut loses what came since. Moderators of the bot can read it, administrators can delete it. It is not part of a settings backup.
+
+## Custom Replies and Announcements
+
+Under **Replies & Announcements**: up to 40 commands of your own, such as `!rules`, for all channels or one, which anyone may use (`{nick}` and `{channel}` are filled in); and up to 20 messages said in a channel every 5 minutes to 7 days, by default only if somebody has spoken since the last time. The first comes one interval after the bot has joined.
+
+## Forgotten Password
+
+While the bot runs, hold the board's **BOOT** button for 10 seconds. The LED blinks white, every owner account gets the default password (`polibotadmin`) and is signed out, and the panel asks for a new one at the next sign-in. Do this when you can sign in at once: until then, anyone who can open the panel could. Holding BOOT while the board starts does something else (the loader). The button can be switched off, or the time changed, under **Bot Behaviour > Password Recovery**.
 
 ## Automatic Operator, Half-Op and Voice
 
@@ -417,7 +439,7 @@ The version number lives in `version.txt`. For each release: change it, add an e
 
 ```text
 /ctcp PoliBOT VERSION
-PoliBOT v0.2.1 - Running on ESP32-S3 (2 cores @ 240 MHz, 16 MB flash) - ESP-IDF v6.1.1
+PoliBOT v0.3.2 - Running on ESP32-S3 (2 cores @ 240 MHz, 16 MB flash) - ESP-IDF v6.1.1
 ```
 
 ---
@@ -517,7 +539,8 @@ You can send commands directly in guarded channels using the configured prefix (
 - `!ban [#chan] <nick|mask> [time]` / `!unban [#chan] <nick|mask>` — Ban (a nick is banned by host), optionally for a time such as `2h` or `7d`, or unban.
 - `!kickban [#chan] <nick> [time] [reason]` (or `!kb`) — Ban by host and kick.
 - `!topiclock [#chan] [on|off|<topic>]` / `!modelock [#chan] [<modes>|off]` — [Topic and mode locks](#topic-and-mode-locks).
-- `!akick [#chan|*] list | add <nick|mask> [reason] | del <nick|mask>` — The saved auto-kick list.
+- `!akick [#chan|*] list | add <nick|mask|account:name|realname:pattern> [reason] | del <entry>` — The saved auto-kick list.
+- `!exempt [#chan] [list|add <who>|del <who>]` — Who the channel's [filters leave alone](#exemptions-and-filters-per-channel).
 - `!autoop` / `!autohop` / `!autovoice` `[#chan] [list|add <who>|del <who>]` — The channel's [automatic lists](#automatic-operator-half-op-and-voice).
 - `!timevoice [#chan] [on|off|<time>]` — Timed voice, e.g. `!timevoice #chan 2h`.
 - `!join <#chan> [password]` / `!part <#chan>` — Join or leave a channel and save the change to this network's autojoin list. Send a password in private only.

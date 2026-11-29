@@ -2,12 +2,15 @@
 #include "irc_client.h"
 #include "web_server.h"
 #include "wifi_manager.h"
+#include <atomic>
 #include <cJSON.h>
 #include <esp_log.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 
 static const char* TAG = "LED";
+
+static std::atomic<int> s_confirm{0}; // tenths of a second still to blink
 
 static LinkStatus current_status() {
     const auto clients = g_irc_manager.clients();
@@ -120,7 +123,8 @@ static void status_led_task(void*) {
         }
         const LinkStatus status = current_status();
         const WebUse web = web_use();
-        led_driver_show(led_colour(settings, status, web, tick));
+        if (s_confirm > 0) led_driver_show(s_confirm-- % 2 ? Rgb{32, 32, 32} : Rgb{0, 0, 0});
+        else led_driver_show(led_colour(settings, status, web, tick));
 
         const int state = static_cast<int>(status) * 3 + static_cast<int>(web);
         if (state != shown_state) {
@@ -130,6 +134,8 @@ static void status_led_task(void*) {
         vTaskDelay(pdMS_TO_TICKS(100));
     }
 }
+
+void status_led_confirm() { s_confirm = 30; }
 
 void start_status_led() {
     if (!led_driver_init()) {

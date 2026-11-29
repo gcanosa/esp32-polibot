@@ -26,11 +26,11 @@ int main() {
         assert(!m.seen.find("net", "bob", r) && !m.seen.find("other", "alice", r));
         assert(m.seen.find("net", "alice", r) && r.action == 'q' && std::string(r.userhost) == "a@h" && std::string(r.text) == "bye");
         assert(m.seen.find("net", "carol", r) && std::string(r.text).size() == sizeof(r.text) - 1);
-        assert(m.save(dir, now, 600, false)); // too early for "seen"
+        assert(m.save(dir, now, 600, 600, false)); // too early for "seen"
         BotMemory early;
         early.load(dir, now);
         assert(!early.seen.find("net", "alice", r));
-        assert(m.save(dir, now, 600, true));
+        assert(m.save(dir, now, 600, 600, true));
         BotMemory again;
         again.load(dir, now);
         assert(again.seen.find("net", "alice", r) && r.when == now.epoch && std::string(r.text) == "bye");
@@ -47,7 +47,7 @@ int main() {
         assert(m.mail.add("net", "ed", "al", "a:b c\tx", now, 2, 3, 4) == TellResult::stored);
         assert(m.mail.add("net", "fy", "al", "x", now, 2, 3, 4) == TellResult::stored);
         assert(m.mail.add("net", "gus", "hal", "x", now, 2, 3, 4) == TellResult::full);
-        assert(m.save(dir, now, 600, false)); // messages are written at once
+        assert(m.save(dir, now, 600, 600, false)); // messages are written at once
         BotMemory again;
         again.load(dir, now);
         auto waiting = again.mail.take("net", "Bob");
@@ -65,7 +65,7 @@ int main() {
         const auto listed = m.bans.in_channel("NET", "#C");
         assert(listed.size() == 2 && std::string(listed[0].mode) == "+b *!*@h" && std::string(listed[1].mode) == "+q *!*@h");
         assert(m.bans.expired("net", {1059, 0}).empty() && m.bans.expired("net", {1060, 0}).size() == 1);
-        assert(m.save(dir, now, 600, false));
+        assert(m.save(dir, now, 600, 600, false));
         BotMemory later; // restarted 30 s later, clock known
         later.load(dir, {5, now.epoch + 30});
         assert(later.bans.expired("net", {34, now.epoch + 59}).empty() && later.bans.expired("net", {35, now.epoch + 60}).size() == 1);
@@ -75,7 +75,7 @@ int main() {
         assert(blind.bans.expired("net", {100000, now.epoch + 61}).size() == 1);
         BotMemory dark; // saved without ever knowing the time: the remaining time is kept
         dark.bans.add("net", "#c", "+b x!*@*", "x", 120, unsynced);
-        assert(dark.save(dir, {1060, 0}, 600, false));
+        assert(dark.save(dir, {1060, 0}, 600, 600, false));
         BotMemory woken;
         woken.load(dir, {10, 0});
         assert(woken.bans.expired("net", {69, 0}).empty() && woken.bans.expired("net", {70, 0}).size() == 1);
@@ -94,13 +94,13 @@ int main() {
         assert(state(m, "A@H", "") == VoiceState::earned && state(m, "elsewhere@x", "bob") == VoiceState::earned);
         assert(state(m, "b@h", "") == VoiceState::unknown); // signed in, so kept by account
         assert(m.voices.find("net", "#other", "a@h", "") == VoiceState::unknown && m.voices.find("two", "#c", "a@h", "") == VoiceState::unknown);
-        assert(m.save(dir, now, 600, false)); // earned: not written before its time
+        assert(m.save(dir, now, 600, 600, false)); // earned: not written before its time
         BotMemory early;
         early.load(dir, now);
         assert(state(early, "a@h", "") == VoiceState::unknown);
         m.voices.revoke("net", "#c", "b@h", "bob", now, 10); // lost: both names, written at once
         assert(state(m, "b@h", "") == VoiceState::revoked && state(m, "other@y", "bob") == VoiceState::revoked);
-        assert(m.save(dir, now, 600, false));
+        assert(m.save(dir, now, 600, 600, false));
         BotMemory again;
         again.load(dir, now);
         assert(state(again, "a@h", "") == VoiceState::earned && state(again, "b@h", "bob") == VoiceState::revoked);
@@ -117,6 +117,35 @@ int main() {
         assert(full.voices.size() == 2);
         again.voices.forget_older_than({0, now.epoch + 3 * 86400}, 2);
         assert(again.voices.size() == 0);
+    }
+    { // history: bounded, newest first, searched without case, kept across a restart
+        BotMemory h;
+        const Clock then{10, 1800000000};
+        for (int i = 1; i <= 7; i++) h.history.add("SekurNet", i == 7 ? 'r' : 'm', "Kicked user" + std::to_string(i) + "\tfrom #c", then, 5);
+        bool more = false;
+        auto all = h.history.search("", 0, 10, more);
+        assert(all.size() == 5 && !more && std::string(all[0].text) == "Kicked user7 from #c" && std::string(all[4].text) == "Kicked user3 from #c");
+        auto page = h.history.search("kicked", 0, 2, more);
+        assert(page.size() == 2 && more);
+        page = h.history.search("", page[1].id, 10, more);
+        assert(page.size() == 3 && !more && std::string(page[0].text) == "Kicked user5 from #c");
+        assert(h.history.search("USER4", 0, 10, more).size() == 1 && h.history.search("sekurnet", 0, 10, more).size() == 5);
+        assert(h.history.search("nobody", 0, 10, more).empty());
+
+        assert(h.save(dir, then, 600, 600, true));
+        BotMemory again;
+        again.load(dir, then);
+        all = again.history.search("", 0, 10, more);
+        assert(all.size() == 5 && all[0].kind == 'r' && all[0].when == 1800000000 && std::string(all[0].network) == "SekurNet");
+        again.history.add("n", 'm', "later", {20, 1800000000 + 3 * 86400}, 500);
+        assert(again.history.search("", 0, 1, more)[0].id > all[0].id);
+        again.history.add("n", 'm', "unknown age", {30, 0}, 500);
+        again.history.forget_older_than({40, 1800000000 + 3 * 86400}, 2);
+        assert(again.history.search("", 0, 10, more).size() == 2);
+        again.history.clear();
+        assert(again.save(dir, then, 600, 600, true));
+        again.load(dir, then);
+        assert(again.history.search("", 0, 10, more).empty());
     }
     const std::string cleanup = "rm -rf " + dir;
     assert(system(cleanup.c_str()) == 0);

@@ -4,6 +4,7 @@
 #include "irc_config.h"
 #include "irc_masks.h"
 #include "mdns_reply.h"
+#include "notice_store.h"
 #include "proxy.h"
 #include <cstring>
 
@@ -25,7 +26,7 @@ static std::string validate_access(const cJSON* guardian) {
     cJSON* list = cJSON_GetObjectItemCaseSensitive(guardian, "access");
     if (!list) return "";
     if (!cJSON_IsArray(list) || (size_t)cJSON_GetArraySize(list) > AccessList::MAX) {
-        return "The auto-op and voice lists hold at most " + std::to_string(AccessList::MAX) + " entries in all.";
+        return "The auto-op, voice and exemption lists hold at most " + std::to_string(AccessList::MAX) + " entries in all.";
     }
     AccessList accepted;
     cJSON* entry = nullptr;
@@ -37,7 +38,7 @@ static std::string validate_access(const cJSON* guardian) {
         const std::string mode = text("mode"), who = text("who"), channel = text("channel");
         if (mode.size() != 1 || !is_channel_name(channel) || !accepted.add(text("network"), channel, mode[0], who)) {
             const std::string why = access_problem(who);
-            return "List entry '" + who + "': " + (why.empty() ? "it needs a network, a channel and a mode of o, h or v." : why);
+            return "List entry '" + who + "': " + (why.empty() ? "it needs a network, a channel and a mode of o, h, v or x." : why);
         }
     }
     return "";
@@ -55,11 +56,17 @@ std::string validate_guardian_config(const cJSON* guardian) {
     cJSON* entry = nullptr;
     cJSON_ArrayForEach(entry, list) {
         cJSON* mask = cJSON_GetObjectItemCaseSensitive(entry, "mask");
-        if (!cJSON_IsString(mask) || !mask_is_specific(mask->valuestring) || strchr(mask->valuestring, ' ')) {
-            return std::string("Auto-kick mask '") + (cJSON_IsString(mask) ? mask->valuestring : "") + "' must name a nick or host, without spaces.";
+        if (!cJSON_IsString(mask) || !akick_mask_ok(mask->valuestring)) {
+            return std::string("Auto-kick mask '") + (cJSON_IsString(mask) ? mask->valuestring : "") +
+                   "' must name a nick or host, an account:<name> or a realname:<pattern>, without spaces.";
         }
     }
     return "";
+}
+
+std::string validate_notice_config(const cJSON* config) {
+    NoticeBoard board;
+    return read_notices(cJSON_GetObjectItemCaseSensitive(config, "replies"), cJSON_GetObjectItemCaseSensitive(config, "announcements"), board);
 }
 
 std::string validate_bot_config(const cJSON* config) {

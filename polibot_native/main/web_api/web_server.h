@@ -9,8 +9,8 @@
 constexpr int MAX_CONFIG_BODY = 96 * 1024; // a full configuration or backup
 
 // The panel's server. Its source files, by subject: web_server (routes, pages, shared helpers),
-// api_session, api_status, api_users, api_config, api_action, api_access, api_channel, api_sessions,
-// api_backup, api_ota, api_update.
+// api_session, api_status, api_users, api_config, api_action, api_access, api_channel, api_history,
+// api_sessions, api_backup, api_ota, api_update.
 class WebServer {
 public:
     WebServer(ConfigManager& config_mgr, SecurityManager& security_mgr, IRCManager& irc_mgr);
@@ -48,6 +48,8 @@ private:
     static esp_err_t channel_view(httpd_req_t* req, IRCClient& client, const std::string& channel, bool admin);
     static esp_err_t ban_lift(httpd_req_t* req, const cJSON* body, IRCClient& client, const std::string& channel,
                               const std::string& user, bool admin);
+    // "history" and "history_clear" of /api/action; they check the caller's right themselves
+    static esp_err_t history_action(httpd_req_t* req, const cJSON* body, const std::string& action, const std::string& user, int level);
 
     // Handlers
     static esp_err_t api_system_handler(httpd_req_t* req);

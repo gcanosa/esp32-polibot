@@ -1,4 +1,4 @@
-// autoop, autohop, autovoice: a channel's lists; timevoice: voice after a while
+// autoop, autohop, autovoice, exempt: a channel's lists; timevoice: voice after a while
 #include "irc_client.h"
 #include "irc_internal.h"
 #include "access_list.h"
@@ -8,7 +8,8 @@ bool IRCClient::access_command(Command& c) {
     const std::string& cmd = c.name;
     const char mode = cmd == "autoop" ? 'o'
                     : cmd == "autohop" || cmd == "autohalf" || cmd == "autohalfop" ? 'h'
-                    : cmd == "autovoice" ? 'v' : 0;
+                    : cmd == "autovoice" ? 'v'
+                    : cmd == "exempt" ? 'x' : 0;
     if (!mode) return false;
     std::string ch;
     resolve_channel(c, ch);
@@ -18,7 +19,8 @@ bool IRCClient::access_command(Command& c) {
         send_privmsg(c.reply_to, "Usage: " + cmd + " [#chan] [list|add <who>|del <who>]  (who: hostmask, services account, user:<bot account> or a nick here)");
         return true;
     }
-    const std::string list = std::string(mode == 'o' ? "auto-op" : mode == 'h' ? "auto half-op" : "auto-voice") + " list of " + ch;
+    const std::string list = std::string(mode == 'o' ? "auto-op" : mode == 'h' ? "auto half-op" : mode == 'v' ? "auto-voice" : "filter exemption") +
+                             " list of " + ch;
     if (sub == "list") {
         send_privmsg(c.reply_to, "The " + list + ": " + list_line(guardian_.access_entries(name_, ch, mode)));
         return true;

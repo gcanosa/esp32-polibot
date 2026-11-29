@@ -18,6 +18,8 @@ idf_component_register(
         "update_checker.cpp"
         "alerts.cpp"
         "mdns.cpp"
+        "button.cpp"
+        "recovery.cpp"
         # logic: no ESP-IDF, tested on a PC
         "logic/access_list.cpp"
         "logic/account_book.cpp"
@@ -28,6 +30,7 @@ idf_component_register(
         "logic/irc_text.cpp"
         "logic/mdns_reply.cpp"
         "logic/mode_lock.cpp"
+        "logic/notices.cpp"
         "logic/rate_limits.cpp"
         "logic/members.cpp"
         "logic/outbox.cpp"
@@ -37,6 +40,7 @@ idf_component_register(
         # memory: seen, tell, bans
         "memory/ban_list.cpp"
         "memory/bot_memory.cpp"
+        "memory/history_list.cpp"
         "memory/mailbox.cpp"
         "memory/record_file.cpp"
         "memory/seen_list.cpp"
@@ -44,6 +48,7 @@ idf_component_register(
         # irc
         "irc/irc_accounts.cpp"
         "irc/irc_automodes.cpp"
+        "irc/irc_banlist.cpp"
         "irc/irc_botmode.cpp"
         "irc/irc_channels.cpp"
         "irc/irc_client.cpp"
@@ -52,6 +57,7 @@ idf_component_register(
         "irc/irc_dispatch.cpp"
         "irc/irc_locks.cpp"
         "irc/irc_manager.cpp"
+        "irc/irc_notices.cpp"
         "irc/irc_operator.cpp"
         "irc/irc_protection.cpp"
         "irc/irc_recall.cpp"
@@ -59,6 +65,8 @@ idf_component_register(
         "irc/irc_reports.cpp"
         "irc/guardian.cpp"
         "irc/guardian_access.cpp"
+        "irc/filters.cpp"
+        "irc/notice_store.cpp"
         "irc/command_help.cpp"
         "irc/commands.cpp"
         "irc/commands_access.cpp"
@@ -76,6 +84,7 @@ idf_component_register(
         "web_api/api_backup.cpp"
         "web_api/api_channel.cpp"
         "web_api/api_config.cpp"
+        "web_api/api_history.cpp"
         "web_api/api_ota.cpp"
         "web_api/api_session.cpp"
         "web_api/api_sessions.cpp"
@@ -94,6 +103,7 @@ idf_component_register(
         nvs_flash
         mbedtls
         spiffs
+        esp_driver_gpio
         esp_driver_rmt
         esp_driver_tsens
         esp_timer
@@ -108,7 +118,8 @@ idf_component_register(
 
 # The panel's text files are stored, and sent, packed with gzip
 set(web_text index.html home.html ui.css panel.css theme.js panel_core.js panel_irc.js panel_rules.js panel_users.js
-    panel_system.js panel_logs.js panel_wifi.js panel_access.js panel_update.js panel_channel.js panel_sessions.js)
+    panel_system.js panel_logs.js panel_wifi.js panel_access.js panel_update.js panel_channel.js panel_sessions.js
+    panel_filters.js panel_history.js panel_notices.js)
 idf_build_get_property(python PYTHON)
 foreach(name ${web_text})
     set(source "${CMAKE_CURRENT_SOURCE_DIR}/web/${name}")

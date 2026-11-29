@@ -17,7 +17,7 @@ struct Listed {
 Listed add_lists(cJSON* res, const std::string& network, const std::string& channel) {
     Listed listed;
     cJSON* access = cJSON_AddArrayToObject(res, "access");
-    for (char mode : {'o', 'h', 'v'}) {
+    for (char mode : {'o', 'h', 'v', 'x'}) {
         const char letter[2] = {mode, '\0'};
         for (const auto& who : g_guardian.access_entries(network, channel, mode)) {
             cJSON* item = cJSON_CreateObject();
@@ -52,7 +52,30 @@ void add_matches(cJSON* item, const Listed& listed, const std::string& hostmask,
     if (who.level >= get_role_level("mod")) return; // staff are never auto-kicked
     cJSON* kicks = cJSON_AddArrayToObject(item, "akick");
     for (size_t i = 0; i < listed.masks.size(); i++) {
-        if (wildcard_match(listed.masks[i], hostmask)) cJSON_AddItemToArray(kicks, cJSON_CreateNumber(i));
+        // real names are not kept, so entries by real name show against nobody
+        if (akick_means(listed.masks[i], hostmask, who.account, "")) cJSON_AddItemToArray(kicks, cJSON_CreateNumber(i));
+    }
+}
+
+// The server's own ban and mute lists, as last asked for
+void add_server_bans(cJSON* res, IRCClient& client, const std::string& channel) {
+    ServerBans bans;
+    int most = 0;
+    if (!client.ban_list_snapshot(channel, bans, most)) return;
+    cJSON* server = cJSON_AddObjectToObject(res, "server_bans");
+    cJSON_AddBoolToObject(server, "loaded", bans.loaded);
+    cJSON_AddBoolToObject(server, "waiting", bans.waiting > 0);
+    cJSON_AddNumberToObject(server, "total", bans.total);
+    cJSON_AddNumberToObject(server, "most", most);
+    cJSON* list = cJSON_AddArrayToObject(server, "entries");
+    for (const auto& b : bans.entries) {
+        cJSON* item = cJSON_CreateObject();
+        const std::string mode = std::string("+") + b.mode + " " + b.mask;
+        cJSON_AddStringToObject(item, "mode", mode.c_str());
+        cJSON_AddStringToObject(item, "by", b.by);
+        cJSON_AddNumberToObject(item, "when", b.when);
+        cJSON_AddBoolToObject(item, "mute", b.mode == 'q' || client.is_mute(mode));
+        cJSON_AddItemToArray(list, item);
     }
 }
 
@@ -97,6 +120,11 @@ esp_err_t WebServer::channel_view(httpd_req_t* req, IRCClient& client, const std
         cJSON_AddNumberToObject(item, "left", r.deadline > 0 ? std::max<int64_t>(r.deadline - now.steady, 1) : r.deadline);
         cJSON_AddBoolToObject(item, "mute", client.is_mute(r.mode));
         cJSON_AddItemToArray(bans, item);
+    }
+    add_server_bans(res, client, channel);
+    if (admin) { // the channel's own filter settings
+        const std::string own = g_guardian.get_channel_config(client.name(), channel).filters;
+        cJSON_AddItemToObject(res, "filters", own.empty() ? cJSON_CreateObject() : cJSON_Parse(own.c_str()));
     }
     return send_json(req, res, 200);
 }

@@ -1,6 +1,7 @@
 // IRCClient: the password protected report channel
 #include "irc_client.h"
 #include "irc_internal.h"
+#include "bot_memory.h"
 
 
 static constexpr int KEY_RETRY_GAP = 10; // seconds
@@ -48,6 +49,9 @@ void IRCClient::report(ReportKind kind, const std::string& text) {
     const std::string line = tag + text;
     log("[report] " + line); // logged whether or not it is wanted on IRC
     const auto s = g_settings.get();
+    if (s->history_enabled && (kind == ReportKind::moderation || kind == ReportKind::raid)) {
+        g_memory.history.add(name_, kind == ReportKind::raid ? 'r' : 'm', text, bot_clock(), s->history_max);
+    }
     const bool wanted = kind == ReportKind::moderation ? s->report_moderation
                       : kind == ReportKind::raid ? s->report_raid
                       : kind == ReportKind::security ? s->report_security

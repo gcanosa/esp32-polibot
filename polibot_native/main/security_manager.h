@@ -123,6 +123,9 @@ public:
     std::pair<bool, std::string> set_password(const std::string& username, const std::string& password, const std::string& keep_token = "");
     bool remove_user(const std::string& username, std::string& out_msg);
     std::vector<UserAccount> list_users();
+    // Gives every owner account the default password, signs them out and lifts the sign-in pauses.
+    // Their names, "" if there is none.
+    std::string reset_owner_passwords();
 
     bool persist_users();
 

@@ -199,7 +199,10 @@ void IRCClient::on_message(const std::string& command, const std::string& to, co
 
     if (!from_me) {
         // the text of a command is not kept: it may hold a password
-        if (in_channel) note_seen(nick, hostmask, 'm', target, cmd_body.empty() ? message : "");
+        if (in_channel) {
+            note_seen(nick, hostmask, 'm', target, cmd_body.empty() ? message : "");
+            note_spoken(target);
+        }
         deliver_tells(nick, in_channel ? target : "");
         // every channel line follows the rules, commands too; a line that broke one is not obeyed
         if (in_channel && moderate(target, nick, hostmask, message)) return;

@@ -26,7 +26,10 @@ void IRCClient::review_modes(const std::string& channel, const std::string& nick
 
 // Somebody has just identified (on the connection task)
 void IRCClient::grant_everywhere(const std::string& nick) {
-    for (const auto& channel : get_joined_channels()) grant_modes(channel, nick, true);
+    for (const auto& channel : get_joined_channels()) {
+        if (guardian_.akicks_name(name_, channel, "account:")) sweep_akicks(channel, nick);
+        grant_modes(channel, nick, true);
+    }
 }
 
 // Gives what is due in one channel, to `only` or else to everybody. With `everyone` the lists and the
@@ -120,7 +123,7 @@ void IRCClient::grant_modes(const std::string& channel, const std::string& only,
         if (g_memory.bans.any_of(name_, channel, [&](const char* mode) {
                 const char* space = strchr(mode, ' ');
                 return space && mask_restricts(space + 1, hostmask, who.account);
-            }) || (who.level < get_role_level("mod") && guardian_.akick_match(name_, channel, hostmask, listed))) {
+            }) || (who.level < get_role_level("mod") && guardian_.akick_match(name_, channel, hostmask, who.account, "", listed))) {
             settled.push_back({m.nick, want});
             continue;
         }

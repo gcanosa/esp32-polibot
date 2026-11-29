@@ -24,6 +24,9 @@
 #include "update_checker.h"
 #include "alerts.h"
 #include "mdns.h"
+#include "notice_store.h"
+#include "recovery.h"
+#include <algorithm>
 
 static const char* TAG = "MAIN";
 
@@ -35,14 +38,16 @@ SecurityManager g_security_mgr(g_config_mgr);
 WiFiManager g_wifi_mgr(g_config_mgr);
 NtpManager g_ntp_mgr(g_config_mgr);
 GuardianEngine g_guardian(g_config_mgr, g_security_mgr);
+NoticeStore g_notices(g_config_mgr);
 IRCManager g_irc_manager(g_config_mgr, g_security_mgr, g_guardian);
 WebServer g_web_server(g_config_mgr, g_security_mgr, g_irc_manager);
 
 
 // Writes the "seen" list, waiting messages, bans and timed voice; the two lists only at their interval unless forced
 static void save_memory(bool force) {
-    if (!g_memory.save("/spiffs", bot_clock(), g_settings.get()->seen_save_minutes * 60, force)) {
-        g_log_buffer.log("Could not save the bot's memory (seen, messages, bans, voice) to flash.");
+    const auto settings = g_settings.get();
+    if (!g_memory.save("/spiffs", bot_clock(), settings->seen_save_minutes * 60, settings->history_save_minutes * 60, force)) {
+        g_log_buffer.log("Could not save the bot's memory (seen, messages, bans, voice, history) to flash.");
     }
 }
 
@@ -60,13 +65,17 @@ static void heartbeat_task(void* pv) {
     bool save_failed = false;
     const int watched = watch_start("The main loop");
     while (true) {
-        // every ten seconds, and woken in between to write settings an IRC connection has changed
-        const int64_t wait = next_beat - esp_timer_get_time();
-        if (wait > 0) ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait / 1000) + 1);
+        // every ten seconds; woken in between to write settings an IRC connection has changed, and
+        // twice a second to look at the BOOT button
+        const int64_t wait = std::min<int64_t>(next_beat - esp_timer_get_time(), 500000);
+        const bool asked = wait > 0 && ulTaskNotifyTake(pdTRUE, pdMS_TO_TICKS(wait / 1000) + 1) > 0;
+        recovery_tick();
+        const bool beat = esp_timer_get_time() >= next_beat;
+        if (!asked && !beat) continue; // a write that failed waits for the beat
         const bool saved = g_config_mgr.flush();
         if (!saved && !save_failed) g_irc_manager.report(ReportKind::system, "Could not save the settings to flash. Will keep trying.");
         save_failed = !saved;
-        if (esp_timer_get_time() < next_beat) continue;
+        if (!beat) continue;
         next_beat = esp_timer_get_time() + BEAT;
         watch_beat(watched);
         watch_limit(g_settings.get()->stuck_minutes);
@@ -82,6 +91,7 @@ static void heartbeat_task(void* pv) {
             g_memory.seen.forget_older_than(bot_clock(), settings->seen_days);
             g_memory.mail.forget_older_than(bot_clock(), settings->tell_days);
             g_memory.voices.forget_older_than(bot_clock(), settings->voice_days);
+            g_memory.history.forget_older_than(bot_clock(), settings->history_days);
         }
         save_memory(false);
         check_memory();
@@ -121,6 +131,7 @@ extern "C" void app_main(void) {
     esp_register_shutdown_handler(save_before_restart); // restarts from IRC, the panel and updates
     g_security_mgr.load();
     g_guardian.load_rules();
+    g_notices.load();
     g_ntp_mgr.init();
     g_ota_mgr.init();
 

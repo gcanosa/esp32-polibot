@@ -77,6 +77,11 @@ const IntField INTS[] = {
     {"locks", "reverts_per_minute", &S::lock_reverts, 1, 20},
     {"health", "stuck_minutes", &S::stuck_minutes, 0, 60},
     {"alerts", "offline_minutes", &S::alert_offline_minutes, 0, 1440},
+    // like "seen" and "tell", the history ceiling keeps it within the settings partition
+    {"history", "max_entries", &S::history_max, 50, 400},
+    {"history", "keep_days", &S::history_days, 1, 365},
+    {"history", "save_minutes", &S::history_save_minutes, 1, 1440},
+    {"recovery", "hold_seconds", &S::recovery_hold_seconds, 5, 60},
 };
 const BoolField BOOLS[] = {
     {"updates", "auto_check", &S::update_auto_check},
@@ -94,6 +99,8 @@ const BoolField BOOLS[] = {
     {"spam", "links_spare_voiced", &S::links_spare_voiced},
     {"alerts", "on_fault", &S::alert_faults},
     {"alerts", "on_low_memory", &S::alert_memory},
+    {"history", "enabled", &S::history_enabled},
+    {"recovery", "button", &S::recovery_button},
 };
 const TextField TEXTS[] = {
     {"moderation", "mask_style", &S::mask_style, "host userhost nick"},
@@ -145,8 +152,7 @@ int clamp_number(const cJSON* v, const IntField& f) {
 
 } // namespace
 
-BotSettings parse_bot_settings(const cJSON* root) {
-    BotSettings s;
+void apply_bot_settings(const cJSON* root, BotSettings& s) {
     for (const auto& f : INTS) {
         const cJSON* v = field(root, f.section, f.key);
         if (cJSON_IsNumber(v)) s.*f.value = clamp_number(v, f);
@@ -160,6 +166,11 @@ BotSettings parse_bot_settings(const cJSON* root) {
         if (cJSON_IsString(v) && is_choice(f.choices, v->valuestring)) s.*f.value = v->valuestring;
     }
     if (!valid_lockdown_modes(s.lockdown_modes)) s.lockdown_modes = BotSettings().lockdown_modes;
+}
+
+BotSettings parse_bot_settings(const cJSON* root) {
+    BotSettings s;
+    apply_bot_settings(root, s);
     return s;
 }
 

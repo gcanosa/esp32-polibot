@@ -131,6 +131,8 @@
   <button class="btn tab-btn" data-icon="users" onclick="switchTab('tab-users')">Admin & Users</button>
   <button class="btn tab-btn" data-icon="server" onclick="switchTab('tab-irc')">IRC Settings</button>
   <button class="btn tab-btn" data-icon="shield" onclick="switchTab('tab-guardian')">Guardian Rules</button>
+  <button class="btn tab-btn" data-icon="send" onclick="switchTab('tab-notices')">Replies &amp; Announcements</button>
+  <button class="btn tab-btn" data-icon="clock" onclick="switchTab('tab-history'); loadHistory()">History</button>
   <button class="btn tab-btn" data-icon="bot" onclick="switchTab('tab-bot')">Bot Behaviour</button>
   <button class="btn tab-btn" data-icon="wifi" onclick="switchTab('tab-wifi')">WiFi Setup</button>
   <button class="btn tab-btn" data-icon="clock" onclick="switchTab('tab-ntp')">NTP & Timezone</button>
@@ -450,16 +452,81 @@
   <div class="card">
     <h3>Auto-Kick List</h3>
     <p style="font-size: 0.82rem; color: var(--dim); margin: 4px 0 14px;">
-      Anyone matching a mask is banned and kicked on sight (staff accounts are spared). Removing an entry here leaves bans already set on a channel; <code>akick del</code> on IRC lifts them too.
+      Anyone matching a mask is banned and kicked on sight (staff accounts are spared). Besides a nick or hostmask, an entry may be
+      <code>account:name</code> (signed in to services) or <code>realname:*pattern*</code> (<code>?</code> stands for a space); those ban the person's host.
+      Real names are seen as people join where the server offers <code>extended-join</code>, and when the bot joins or is opped. Removing an entry here leaves bans already set on a channel; <code>akick del</code> on IRC lifts them too.
     </p>
     <div id="akick-list"></div>
     <div class="form-grid">
       <div class="form-group"><label for="akick-network">Network</label><select id="akick-network" class="form-control"></select></div>
       <div class="form-group"><label for="akick-channel">Channel (empty = all)</label><input type="text" id="akick-channel" class="form-control" placeholder="#channel"></div>
-      <div class="form-group"><label for="akick-mask">Nick or Mask</label><input type="text" id="akick-mask" class="form-control" placeholder="*!*@bad.example"></div>
+      <div class="form-group"><label for="akick-mask">Nick or Mask</label><input type="text" id="akick-mask" class="form-control" placeholder="*!*@bad.example, account:name, realname:*text*"></div>
       <div class="form-group"><label for="akick-reason">Reason</label><input type="text" id="akick-reason" class="form-control" maxlength="200"></div>
     </div>
     <button class="btn btn-primary" data-icon="plus" onclick="addAkick()">Add to List</button>
+  </div>
+</div>
+
+<!-- Tab: Replies & Announcements -->
+<div id="tab-notices" class="tab-content">
+  <div class="card">
+    <h3>Custom Replies</h3>
+    <p style="font-size: 0.82rem; color: var(--dim); margin: 4px 0 14px;">
+      Commands of your own, such as <code>rules</code>, which anyone may use. <code>{nick}</code> stands for who asked, <code>{channel}</code> for where.
+      An entry for one channel goes before one for all; in private only those for all channels answer.
+    </p>
+    <table class="data-table">
+      <thead><tr><th>Command</th><th>Where</th><th>Reply</th><th>Actions</th></tr></thead>
+      <tbody id="reply-rows"></tbody>
+    </table>
+    <div class="form-grid" style="margin-top:14px;">
+      <div class="form-group"><label for="reply-network">Network</label><select id="reply-network" class="form-control"></select></div>
+      <div class="form-group"><label for="reply-channel">Channel (empty = all)</label><input type="text" id="reply-channel" class="form-control" placeholder="#channel" maxlength="64"></div>
+      <div class="form-group"><label for="reply-name">Command Name</label><input type="text" id="reply-name" class="form-control" placeholder="rules" maxlength="24" autocomplete="off" autocapitalize="none"></div>
+      <div class="form-group" style="grid-column: 1 / -1;"><label for="reply-text">Reply</label><input type="text" id="reply-text" class="form-control" maxlength="399"></div>
+    </div>
+    <button class="btn btn-primary" data-icon="save" onclick="addReply()">Save Reply</button>
+  </div>
+  <div class="card">
+    <h3>Announcements</h3>
+    <p style="font-size: 0.82rem; color: var(--dim); margin: 4px 0 14px;">
+      Said in a channel every so often. The first comes one interval after the bot has joined.
+    </p>
+    <table class="data-table">
+      <thead><tr><th>Where</th><th>Every</th><th>Says</th><th>Actions</th></tr></thead>
+      <tbody id="announce-rows"></tbody>
+    </table>
+    <div class="form-grid" style="margin-top:14px;">
+      <div class="form-group"><label for="announce-network">Network</label><select id="announce-network" class="form-control"></select></div>
+      <div class="form-group"><label for="announce-channel">Channel</label><input type="text" id="announce-channel" class="form-control" placeholder="#channel" maxlength="64"></div>
+      <div class="form-group"><label for="announce-minutes">Every (minutes)</label><input type="number" id="announce-minutes" class="form-control" min="5" max="10080" value="60"></div>
+      <div class="form-group"><label for="announce-active">When Nobody Has Spoken</label><select id="announce-active" class="form-control"><option value="true">Stay quiet</option><option value="false">Say it anyway</option></select></div>
+      <div class="form-group" style="grid-column: 1 / -1;"><label for="announce-text">Message</label><input type="text" id="announce-text" class="form-control" maxlength="399"></div>
+    </div>
+    <button class="btn btn-primary" data-icon="save" onclick="addAnnouncement()">Save Announcement</button>
+  </div>
+</div>
+
+<!-- Tab: Moderation History -->
+<div id="tab-history" class="tab-content">
+  <div class="card">
+    <div class="card-head">
+      <div>
+        <h3>Moderation History</h3>
+        <p style="font-size: 0.82rem; color: var(--dim); margin-top: 4px;">What the bot did, and the commands staff used, newest first.</p>
+      </div>
+      <button class="btn" data-icon="trash" onclick="clearHistory()">Delete All</button>
+    </div>
+    <div class="console-input-row" style="margin: 0 0 12px;">
+      <input type="search" id="history-query" class="form-control" placeholder="Search nickname, channel, reason or network" aria-label="Search the history" onkeydown="if (event.key === 'Enter') loadHistory()">
+      <button class="btn btn-primary" data-icon="refresh" onclick="loadHistory()">Search</button>
+    </div>
+    <p id="history-note" class="hint"></p>
+    <table class="data-table">
+      <thead><tr><th>When</th><th>Network</th><th>What</th></tr></thead>
+      <tbody id="history-rows"></tbody>
+    </table>
+    <button id="history-more" class="btn" data-icon="clock" onclick="loadHistory(true)" hidden>Show Older</button>
   </div>
 </div>
 
@@ -686,6 +753,7 @@
     <button type="button" class="btn" data-icon="users" data-tab="members" onclick="showChannelTab('members')">Members</button>
     <button type="button" class="btn" data-icon="shield" data-tab="bans" onclick="showChannelTab('bans')">Bans &amp; Mutes</button>
     <button type="button" class="btn" data-icon="key" data-tab="lists" onclick="showChannelTab('lists')">Access Lists</button>
+    <button type="button" class="btn" data-icon="shield" data-tab="filters" onclick="showChannelTab('filters')">Filters</button>
   </div>
 
   <section id="channel-members">
@@ -709,6 +777,18 @@
       <thead><tr><th>Mode</th><th>Set Against</th><th>Time Left</th><th>Actions</th></tr></thead>
       <tbody id="ban-rows"></tbody>
     </table>
+    <div class="card-head" style="margin-top: 18px;">
+      <div>
+        <h3 style="margin-bottom: 4px;">On the Server</h3>
+        <p class="hint" style="margin-bottom:0;">The channel's whole ban list, whoever set each entry.</p>
+      </div>
+      <button type="button" class="btn" data-icon="refresh" onclick="loadServerBans()">Load Server List</button>
+    </div>
+    <p id="server-bans-info" class="hint"></p>
+    <table class="data-table">
+      <thead><tr><th>Mode</th><th>Set By</th><th>When</th><th>Actions</th></tr></thead>
+      <tbody id="server-ban-rows"></tbody>
+    </table>
     <div id="akick-section">
       <h3 style="margin: 18px 0 4px;">Auto-Kick</h3>
       <p class="hint">Banned and kicked on sight, here or in every channel. Staff are spared.</p>
@@ -720,7 +800,7 @@
   </section>
 
   <section id="channel-lists" hidden>
-    <p class="hint">Who gets operator, half-operator or voice by themselves, in this channel only. Enter a hostmask
+    <p class="hint">Who gets operator, half-operator or voice by themselves, and who the filters leave alone, in this channel only. Enter a hostmask
       (<code>*!*@host.example</code>), a services account (<code>alice</code>), an account of this bot (<code>user:alice</code>),
       or the nickname of somebody there: it is stored as their account, else their hostmask. A nickname alone never counts.</p>
     <div class="console-input-row" style="margin: 0 0 12px;">
@@ -733,6 +813,15 @@
       <tbody id="access-rows"></tbody>
     </table>
   </section>
+
+  <section id="channel-filters" hidden>
+    <p class="hint">This channel's own filter settings. A field left empty, or "As general", follows Guardian Rules. Reasons and the lockdown modes are set there only.</p>
+    <div id="channel-filter-fields"></div>
+    <div class="btn-row">
+      <button type="button" class="btn btn-primary" data-icon="save" onclick="saveFilters()">Save Filters</button>
+      <button type="button" class="btn" data-icon="undo" onclick="clearFilters()">All As General</button>
+    </div>
+  </section>
 </dialog>
 
 <div id="toast" class="alert-toast">Saved!</div>
@@ -743,6 +832,9 @@
 <script src="/panel_users.js"></script>
 <script src="/panel_sessions.js"></script>
 <script src="/panel_channel.js"></script>
+<script src="/panel_filters.js"></script>
+<script src="/panel_history.js"></script>
+<script src="/panel_notices.js"></script>
 <script src="/panel_logs.js"></script>
 <script src="/panel_wifi.js"></script>
 <script src="/panel_system.js"></script>

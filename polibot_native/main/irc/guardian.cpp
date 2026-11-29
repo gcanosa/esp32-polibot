@@ -1,10 +1,12 @@
 #include "guardian.h"
+#include "auto_modes.h"
 #include "mode_lock.h"
 #include "spam.h"
 #include <esp_timer.h>
 #include <esp_log.h>
 #include <algorithm>
 #include <cctype>
+#include <cstring>
 #include <strings.h>
 
 static const char* TAG = "GUARDIAN";
@@ -22,51 +24,29 @@ void GuardianEngine::load_rules() {
     if (!root) return;
 
     cJSON* g = cJSON_GetObjectItemCaseSensitive(root, "guardian");
+
+    // What the filters do
+    FilterRules general;
+    read_anti_filters(g, general);
+    take_filter_settings(*g_settings.get(), general);
+    filters_ = std::make_shared<const FilterRules>(general);
+
     if (cJSON_IsObject(g)) {
-        // Anti-Flood
-        cJSON* flood = cJSON_GetObjectItemCaseSensitive(g, "anti_flood");
-        if (cJSON_IsObject(flood)) {
-            cJSON* en = cJSON_GetObjectItemCaseSensitive(flood, "enabled");
-            cJSON* ml = cJSON_GetObjectItemCaseSensitive(flood, "max_lines");
-            cJSON* tw = cJSON_GetObjectItemCaseSensitive(flood, "time_window");
-            cJSON* ac = cJSON_GetObjectItemCaseSensitive(flood, "action");
-            cJSON* kr = cJSON_GetObjectItemCaseSensitive(flood, "kick_reason");
-
-            flood_enabled_ = en ? cJSON_IsTrue(en) : true;
-            flood_max_lines_ = cJSON_IsNumber(ml) ? std::min(std::max(ml->valueint, 1), 100) : 4;
-            flood_time_window_ = cJSON_IsNumber(tw) ? std::min(std::max(tw->valueint, 1), 600) : 4;
-            flood_action_ = (ac && ac->valuestring) ? ac->valuestring : "kick";
-            flood_kick_reason_ = (kr && kr->valuestring) ? kr->valuestring : "Flood protection triggered";
-        }
-
-        // Anti-Caps
-        cJSON* caps = cJSON_GetObjectItemCaseSensitive(g, "anti_caps");
-        if (cJSON_IsObject(caps)) {
-            cJSON* en = cJSON_GetObjectItemCaseSensitive(caps, "enabled");
-            cJSON* ml = cJSON_GetObjectItemCaseSensitive(caps, "min_length");
-            cJSON* ct = cJSON_GetObjectItemCaseSensitive(caps, "caps_threshold");
-            cJSON* ac = cJSON_GetObjectItemCaseSensitive(caps, "action");
-            cJSON* kr = cJSON_GetObjectItemCaseSensitive(caps, "kick_reason");
-
-            caps_enabled_ = en ? cJSON_IsTrue(en) : false;
-            caps_min_length_ = cJSON_IsNumber(ml) ? std::min(std::max(ml->valueint, 1), 400) : 15;
-            caps_threshold_ = cJSON_IsNumber(ct) ? std::min(std::max(ct->valueint, 1), 100) : 75;
-            caps_action_ = (ac && ac->valuestring) ? ac->valuestring : "warn";
-            caps_kick_reason_ = (kr && kr->valuestring) ? kr->valuestring : "Excessive caps detected";
-        }
+        // What the filters say
+        auto reason = [&](const char* filter, std::string& into, const char* fallback) {
+            cJSON* section = cJSON_GetObjectItemCaseSensitive(g, filter);
+            if (!cJSON_IsObject(section)) return;
+            cJSON* kr = cJSON_GetObjectItemCaseSensitive(section, "kick_reason");
+            into = cJSON_IsString(kr) ? kr->valuestring : fallback;
+        };
+        reason("anti_flood", flood_kick_reason_, "Flood protection triggered");
+        reason("anti_caps", caps_kick_reason_, "Excessive caps detected");
+        reason("anti_badwords", badwords_kick_reason_, "Forbidden term detected");
 
         // Anti-Badwords
         cJSON* bw = cJSON_GetObjectItemCaseSensitive(g, "anti_badwords");
         if (cJSON_IsObject(bw)) {
-            cJSON* en = cJSON_GetObjectItemCaseSensitive(bw, "enabled");
-            cJSON* ac = cJSON_GetObjectItemCaseSensitive(bw, "action");
-            cJSON* kr = cJSON_GetObjectItemCaseSensitive(bw, "kick_reason");
             cJSON* words = cJSON_GetObjectItemCaseSensitive(bw, "words");
-
-            badwords_enabled_ = en ? cJSON_IsTrue(en) : true;
-            badwords_action_ = (ac && ac->valuestring) ? ac->valuestring : "kick";
-            badwords_kick_reason_ = (kr && kr->valuestring) ? kr->valuestring : "Forbidden term detected";
-
             global_badwords_.clear();
             if (cJSON_IsArray(words)) {
                 int sz = cJSON_GetArraySize(words);
@@ -96,7 +76,7 @@ void GuardianEngine::load_rules() {
             };
             AkickEntry a{text("network"), text("channel"), text("mask"), text("reason")};
             // a mask that matches everybody would empty the channel
-            if (mask_is_specific(a.mask) && a.mask.find(' ') == std::string::npos && akicks_.size() < MAX_AKICKS) akicks_.push_back(a);
+            if (akick_mask_ok(a.mask) && akicks_.size() < MAX_AKICKS) akicks_.push_back(a);
         }
 
         // Channel settings
@@ -159,6 +139,8 @@ void GuardianEngine::load_rules() {
                     if (cJSON_IsString(kept)) cfg.topic = kept->valuestring;
                     cJSON* modes = cJSON_GetObjectItemCaseSensitive(ch, "mode_lock");
                     if (cJSON_IsString(modes)) cfg.mode_lock = clean_mode_lock(modes->valuestring);
+                    cfg.filters = clean_filters(cJSON_GetObjectItemCaseSensitive(ch, "filters"));
+                    cfg.rules = channel_filters(*filters_, cfg.filters);
 
                     channel_settings_[ch_name] = cfg;
                 }
@@ -196,12 +178,24 @@ ChannelGuardianConfig GuardianEngine::get_channel_config(const std::string& netw
     return stored ? *stored : ChannelGuardianConfig();
 }
 
+const std::shared_ptr<const FilterRules>& GuardianEngine::filters_locked(const std::string& network, const std::string& channel) const {
+    const ChannelGuardianConfig* stored = find_channel_locked(network, channel);
+    return stored && stored->rules ? stored->rules : filters_;
+}
+
+std::shared_ptr<const FilterRules> GuardianEngine::filters(const std::string& network, const std::string& channel) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return filters_locked(network, channel);
+}
+
 void GuardianEngine::save_channel_config(const std::string& network, const std::string& channel, const ChannelGuardianConfig& cfg) {
     const std::string ch_lower = rules_key(network, channel);
 
     {
         std::lock_guard<std::mutex> lock(mutex_);
-        channel_settings_[ch_lower] = cfg;
+        ChannelGuardianConfig& stored = channel_settings_[ch_lower];
+        stored = cfg;
+        stored.rules = channel_filters(*filters_, cfg.filters);
     }
 
     cJSON* root = config_mgr_.get_root();
@@ -247,6 +241,7 @@ void GuardianEngine::save_channel_config(const std::string& network, const std::
         cJSON_AddStringToObject(topic, "topic", cfg.topic.c_str());
     }
     if (!cfg.mode_lock.empty()) cJSON_AddStringToObject(ch_obj, "mode_lock", cfg.mode_lock.c_str());
+    if (!cfg.filters.empty()) cJSON_AddItemToObject(ch_obj, "filters", cJSON_Parse(cfg.filters.c_str()));
 
     cJSON_DeleteItemFromObjectCaseSensitive(chs, ch_lower.c_str());
     cJSON_AddItemToObject(chs, ch_lower.c_str(), ch_obj);
@@ -280,10 +275,22 @@ std::vector<AkickEntry> GuardianEngine::get_akicks() {
 
 static bool same(const std::string& a, const std::string& b) { return strcasecmp(a.c_str(), b.c_str()) == 0; }
 
-bool GuardianEngine::akick_match(const std::string& network, const std::string& channel, const std::string& hostmask, AkickEntry& out) {
+static bool applies(const AkickEntry& a, const std::string& network, const std::string& channel) {
+    return (a.network.empty() || same(a.network, network)) && (a.channel.empty() || same(a.channel, channel));
+}
+
+bool GuardianEngine::akicks_name(const std::string& network, const std::string& channel, const char* kind) {
+    std::lock_guard<std::mutex> lock(mutex_);
+    return std::any_of(akicks_.begin(), akicks_.end(), [&](const AkickEntry& a) {
+        return applies(a, network, channel) && strncasecmp(a.mask.c_str(), kind, strlen(kind)) == 0;
+    });
+}
+
+bool GuardianEngine::akick_match(const std::string& network, const std::string& channel, const std::string& hostmask, const std::string& account,
+                                 const std::string& realname, AkickEntry& out) {
     std::lock_guard<std::mutex> lock(mutex_);
     for (const auto& a : akicks_) {
-        if ((a.network.empty() || same(a.network, network)) && (a.channel.empty() || same(a.channel, channel)) && wildcard_match(a.mask, hostmask)) {
+        if (applies(a, network, channel) && akick_means(a.mask, hostmask, account, realname)) {
             out = a;
             return true;
         }
@@ -357,14 +364,17 @@ GuardianAction GuardianEngine::verdict_locked(const std::string& action, const s
     return act;
 }
 
+bool GuardianEngine::spared(const std::string& network, const std::string& nick, const std::string& hostmask, const std::string& channel) {
+    const Identity who = security_mgr_.identify(network, nick, hostmask, channel);
+    if (who.level >= get_role_level("mod")) return true;
+    return listed_modes(network, channel, hostmask, who.account, who.user) & AUTO_EXEMPT;
+}
+
 std::vector<GuardianAction> GuardianEngine::inspect_message(const std::string& network, const std::string& channel, const std::string& nick, const std::string& hostmask,
                                                             const std::string& message, const LineContext& line) {
     std::vector<GuardianAction> actions;
 
-    // Moderators or higher bypass sentry
-    if (security_mgr_.has_permission(network, nick, hostmask, "mod", channel)) {
-        return actions;
-    }
+    if (spared(network, nick, hostmask, channel)) return actions;
 
     const auto settings = g_settings.get();
     const int64_t now_sec = esp_timer_get_time() / 1000000;
@@ -374,20 +384,21 @@ std::vector<GuardianAction> GuardianEngine::inspect_message(const std::string& n
     const std::string offender = room + ":" + irc_lower(who);
 
     std::lock_guard<std::mutex> lock(mutex_);
+    const FilterRules& rules = *filters_locked(network, channel);
 
     // 1. Anti-Flood Check
-    if (flood_enabled_) {
-        const int recent = messages_.hit(offender, now_sec, flood_time_window_ + 1);
-        if (recent > flood_max_lines_) {
-            actions.push_back(verdict_locked(flood_action_, flood_kick_reason_, channel, nick, offender, *settings));
+    if (rules.flood_enabled) {
+        const int recent = messages_.hit(offender, now_sec, rules.flood_seconds + 1);
+        if (recent > rules.flood_lines) {
+            actions.push_back(verdict_locked(rules.flood_action, flood_kick_reason_, channel, nick, offender, *settings));
             messages_.clear(offender);
-            ESP_LOGW(TAG, "Flood tripped by %s in %s (%d lines in %ds)", nick.c_str(), channel.c_str(), recent, flood_time_window_);
+            ESP_LOGW(TAG, "Flood tripped by %s in %s (%d lines in %ds)", nick.c_str(), channel.c_str(), recent, rules.flood_seconds);
             return actions;
         }
     }
 
     // 2. Anti-Badwords Check
-    if (badwords_enabled_) {
+    if (rules.words_enabled) {
         const std::string msg_lower = irc_lower(message);
 
         // the channel's own words after the global ones, neither list copied
@@ -401,29 +412,29 @@ std::vector<GuardianAction> GuardianEngine::inspect_message(const std::string& n
         const std::string* word = found(global_badwords_);
         if (!word && stored) word = found(stored->badwords);
         if (word) {
-            actions.push_back(verdict_locked(badwords_action_, badwords_kick_reason_ + " (" + *word + ")", channel, nick, offender, *settings));
+            actions.push_back(verdict_locked(rules.words_action, badwords_kick_reason_ + " (" + *word + ")", channel, nick, offender, *settings));
             ESP_LOGW(TAG, "Badword '%s' tripped by %s in %s", word->c_str(), nick.c_str(), channel.c_str());
             return actions;
         }
     }
 
     // 3. Advertising: addresses and other channels
-    if (settings->links_action != "off" && !(settings->links_spare_voiced && line.voiced)) {
-        const std::string advert = find_advert(message, channel, settings->links_channels, settings->links_allowed);
+    if (rules.links_action != "off" && !(rules.links_spare_voiced && line.voiced)) {
+        const std::string advert = find_advert(message, channel, rules.links_channels, rules.links_allowed);
         if (!advert.empty()) {
-            actions.push_back(verdict_locked(settings->links_action, settings->links_reason + " (" + advert.substr(0, 60) + ")", channel, nick, offender, *settings));
+            actions.push_back(verdict_locked(rules.links_action, settings->links_reason + " (" + advert.substr(0, 60) + ")", channel, nick, offender, *settings));
             return actions;
         }
     }
 
     // 4. Naming many of those present at once
-    if (settings->highlight_action != "off" && line.named >= settings->highlight_nicks) {
-        actions.push_back(verdict_locked(settings->highlight_action, settings->highlight_reason, channel, nick, offender, *settings));
+    if (rules.highlight_action != "off" && line.named >= rules.highlight_nicks) {
+        actions.push_back(verdict_locked(rules.highlight_action, settings->highlight_reason, channel, nick, offender, *settings));
         return actions;
     }
 
     // 5. Anti-Caps Check
-    if (caps_enabled_) {
+    if (rules.caps_enabled) {
         size_t letters = 0;
         size_t caps = 0;
         for (char c : message) {
@@ -434,10 +445,10 @@ std::vector<GuardianAction> GuardianEngine::inspect_message(const std::string& n
                 }
             }
         }
-        if (letters >= (size_t)caps_min_length_) {
+        if (letters >= (size_t)rules.caps_min_length) {
             int pct = (caps * 100) / letters;
-            if (pct >= caps_threshold_) {
-                actions.push_back(verdict_locked(caps_action_, caps_kick_reason_, channel, nick, offender, *settings));
+            if (pct >= rules.caps_percent) {
+                actions.push_back(verdict_locked(rules.caps_action, caps_kick_reason_, channel, nick, offender, *settings));
                 ESP_LOGW(TAG, "Caps (%d%%) tripped by %s in %s", pct, nick.c_str(), channel.c_str());
                 return actions;
             }
@@ -445,33 +456,33 @@ std::vector<GuardianAction> GuardianEngine::inspect_message(const std::string& n
     }
 
     // 6. The same text from several users
-    if (settings->clone_action != "off" && (int)message.size() >= settings->clone_min_length) {
-        const std::vector<std::string> nicks = clones_.add(room, who, nick, message, now_sec, settings->clone_users, settings->clone_seconds);
+    if (rules.clone_action != "off" && (int)message.size() >= rules.clone_min_length) {
+        const std::vector<std::string> nicks = clones_.add(room, who, nick, message, now_sec, rules.clone_users, rules.clone_seconds);
         if (nicks.empty()) return actions;
-        if (settings->clone_action == "report" || settings->clone_action == "lockdown") {
+        if (rules.clone_action == "report" || rules.clone_action == "lockdown") {
             std::string names;
             for (const auto& n : nicks) names += (names.empty() ? "" : ", ") + n;
-            actions.push_back(verdict_locked(settings->clone_action, "Same text from several users: " + names.substr(0, 200), channel, nick, offender, *settings));
+            actions.push_back(verdict_locked(rules.clone_action, "Same text from several users: " + names.substr(0, 200), channel, nick, offender, *settings));
         } else {
             for (const auto& n : nicks) {
                 // strikes of the earlier senders are counted by nickname: their host is not kept here
                 const std::string key = n == nick ? offender : room + ":" + irc_lower(n);
-                actions.push_back(verdict_locked(settings->clone_action, "Repeated text flood", channel, n, key, *settings));
+                actions.push_back(verdict_locked(rules.clone_action, "Repeated text flood", channel, n, key, *settings));
             }
         }
     }
 
     return actions;
 }
-
-std::vector<GuardianAction> GuardianEngine::on_user_join(const std::string& network, const std::string& channel, const std::string& nick, const std::string& hostmask, bool count_for_raid) {
+std::vector<GuardianAction> GuardianEngine::on_user_join(const std::string& network, const std::string& channel, const std::string& nick, const std::string& hostmask,
+                                                         const std::string& realname, bool count_for_raid) {
     std::vector<GuardianAction> actions;
-    const auto settings = g_settings.get();
-    const bool staff = security_mgr_.has_permission(network, nick, hostmask, "mod", channel);
+    const Identity who = security_mgr_.identify(network, nick, hostmask, channel);
+    const bool staff = who.level >= get_role_level("mod");
 
     // Auto-kick list
     AkickEntry listed;
-    if (!staff && akick_match(network, channel, hostmask, listed)) {
+    if (!staff && akick_match(network, channel, hostmask, who.account, realname, listed)) {
         GuardianAction act;
         act.type = "akick";
         act.channel = channel;
@@ -482,16 +493,17 @@ std::vector<GuardianAction> GuardianEngine::on_user_join(const std::string& netw
     }
 
     // Join flood (counted even for the listed ones: they are part of a raid too)
-    if (!staff && count_for_raid && settings->join_action != "off") {
+    if (count_for_raid && !spared(network, nick, hostmask, channel)) {
         std::lock_guard<std::mutex> lock(mutex_);
+        const FilterRules& rules = *filters_locked(network, channel);
         const std::string room = irc_lower(network + "/" + channel);
-        const int joins = joins_.hit(room, esp_timer_get_time() / 1000000, settings->join_seconds);
-        if (joins >= settings->join_count) {
+        const int joins = rules.join_action == "off" ? 0 : joins_.hit(room, esp_timer_get_time() / 1000000, rules.join_seconds);
+        if (joins && joins >= rules.join_count) {
             joins_.clear(room);
             GuardianAction act;
-            act.type = settings->join_action;
+            act.type = rules.join_action;
             act.channel = channel;
-            act.reason = "Join flood: " + std::to_string(joins) + " joins within " + std::to_string(settings->join_seconds) + "s";
+            act.reason = "Join flood: " + std::to_string(joins) + " joins within " + std::to_string(rules.join_seconds) + "s";
             actions.push_back(act);
         }
     }
@@ -514,20 +526,26 @@ std::vector<GuardianAction> GuardianEngine::on_nick_change(const std::string& ne
                                                            const std::string& hostmask) {
     std::vector<GuardianAction> actions;
     const auto settings = g_settings.get();
-    if (settings->nick_action == "off" || channels.empty()) return actions;
     // staff in any of the channels are left alone altogether
     for (const auto& channel : channels) {
         if (security_mgr_.has_permission(network, nick, hostmask, "mod", channel)) return actions;
     }
     const std::string who = user_host(hostmask).empty() ? nick : user_host(hostmask);
-    const std::string key = irc_lower(network + "/" + who);
+    bool reported = false;
 
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (churn_.hit("nick " + key, esp_timer_get_time() / 1000000, settings->nick_seconds) <= settings->nick_changes) return actions;
-    churn_.clear("nick " + key);
     for (const auto& channel : channels) {
-        actions.push_back(verdict_locked(settings->nick_action, settings->nick_reason, channel, nick, irc_lower(network + "/" + channel + ":" + who), *settings));
-        if (settings->nick_action == "report") break; // once is enough
+        if (spared(network, nick, hostmask, channel)) continue;
+        const std::string offender = irc_lower(network + "/" + channel + ":" + who);
+        std::lock_guard<std::mutex> lock(mutex_);
+        const FilterRules& rules = *filters_locked(network, channel);
+        if (rules.nick_action == "off") continue;
+        if (churn_.hit("nick " + offender, esp_timer_get_time() / 1000000, rules.nick_seconds) <= rules.nick_changes) continue;
+        churn_.clear("nick " + offender);
+        if (rules.nick_action == "report") {
+            if (reported) continue; // once is enough
+            reported = true;
+        }
+        actions.push_back(verdict_locked(rules.nick_action, settings->nick_reason, channel, nick, offender, *settings));
     }
     return actions;
 }
@@ -536,16 +554,18 @@ std::vector<GuardianAction> GuardianEngine::on_presence(const std::string& netwo
                                                         const std::string& hostmask, bool joined) {
     std::vector<GuardianAction> actions;
     const auto settings = g_settings.get();
-    if (settings->presence_action == "off" || security_mgr_.has_permission(network, nick, hostmask, "mod", channel)) return actions;
+    if (spared(network, nick, hostmask, channel)) return actions;
     const std::string who = user_host(hostmask).empty() ? nick : user_host(hostmask);
     const std::string offender = irc_lower(network + "/" + channel + ":" + who);
 
     std::lock_guard<std::mutex> lock(mutex_);
-    const int count = churn_.hit("stay " + offender, esp_timer_get_time() / 1000000, settings->presence_seconds);
-    if (!joined || count <= settings->presence_count) return actions;
+    const FilterRules& rules = *filters_locked(network, channel);
+    if (rules.presence_action == "off") return actions;
+    const int count = churn_.hit("stay " + offender, esp_timer_get_time() / 1000000, rules.presence_seconds);
+    if (!joined || count <= rules.presence_count) return actions;
     churn_.clear("stay " + offender);
-    GuardianAction act = verdict_locked(settings->presence_action, settings->presence_reason, channel, nick, offender, *settings);
-    act.seconds = settings->presence_minutes * 60;
+    GuardianAction act = verdict_locked(rules.presence_action, settings->presence_reason, channel, nick, offender, *settings);
+    act.seconds = rules.presence_minutes * 60;
     actions.push_back(act);
     return actions;
 }

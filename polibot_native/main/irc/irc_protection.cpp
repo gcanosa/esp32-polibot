@@ -44,9 +44,9 @@ bool IRCClient::check_and_update_dynamic_limit(const std::string& channel) {
 }
 
 LineContext IRCClient::line_context(const std::string& channel, const std::string& nick, const std::string& message, bool& is_operator) {
-    const auto settings = g_settings.get();
+    const auto rules = guardian_.filters(name_, channel);
     // taken apart before locking: only when somebody wants them counted
-    const std::vector<std::string> words = settings->highlight_action == "off" ? std::vector<std::string>() : name_words(message);
+    const std::vector<std::string> words = rules->highlight_action == "off" ? std::vector<std::string>() : name_words(message);
     LineContext line;
     is_operator = false;
     std::lock_guard<std::mutex> lock(state_mutex_);
@@ -58,7 +58,7 @@ LineContext IRCClient::line_context(const std::string& channel, const std::strin
         line.voiced = sender->has_mode('v');
     }
     for (const auto& word : words) {
-        if (!same(word, nick) && members.find(word) && ++line.named >= settings->highlight_nicks) break;
+        if (!same(word, nick) && members.find(word) && ++line.named >= rules->highlight_nicks) break;
     }
     return line;
 }
@@ -142,11 +142,13 @@ void IRCClient::remove_or_mute(const GuardianAction& act) {
     }
     // a ban (by rule or by the auto-kick list) or a mute: set it, remember it, say so
     const bool listed = type == "akick";
+    // an entry by account or real name is no ban mask: the host is banned, under the nickname
+    const bool as_listed = listed && !akick_by_name(act.mode);
     const std::string change = type == "quiet" ? fill_template(cfg->quiet_mode, act.channel, mask_for(act.nick))
-                                               : "+b " + (listed ? act.mode : mask_for(act.nick));
+                                               : "+b " + (as_listed ? act.mode : mask_for(act.nick));
     if (type == "quiet") devoice_restricted(act.channel, change); // a ban is followed by a kick
     send_raw("MODE " + act.channel + " " + change);
-    g_memory.bans.add(name_, act.channel, change, listed ? "" : act.nick, listed ? 0 : act.seconds, bot_clock());
+    g_memory.bans.add(name_, act.channel, change, as_listed ? "" : act.nick, listed ? 0 : act.seconds, bot_clock());
     const std::string lasting = !listed && act.seconds ? " for " + format_duration(act.seconds) : "";
     if (type == "quiet") send_notice(act.nick, "You have been muted in " + act.channel + lasting + ": " + act.reason);
     else send_raw(kick);
@@ -184,7 +186,18 @@ void IRCClient::release_lockdown(const std::string& channel) {
     enforce_locks(channel); // locked modes were left alone meanwhile
 }
 
-void IRCClient::sweep_akicks(const std::string& channel) {
+void IRCClient::akick(const std::string& channel, const std::string& nick, const AkickEntry& listed) {
+    GuardianAction act;
+    act.type = "akick";
+    act.channel = channel;
+    act.nick = nick;
+    act.mode = listed.mask;
+    act.reason = listed.reason.empty() ? "You are on the auto-kick list" : listed.reason;
+    execute_action(act);
+}
+
+// Hosts and accounts are known here; real names are only looked at as the server tells them (on_who, on_join)
+void IRCClient::sweep_akicks(const std::string& channel, const std::string& only) {
     if (is_report_channel(channel) || !can_act(channel) || guardian_.get_akicks().empty()) return;
     const std::string me = current_nick();
     std::vector<std::pair<std::string, std::string>> present; // nickname, full hostmask
@@ -193,21 +206,18 @@ void IRCClient::sweep_akicks(const std::string& channel) {
         auto it = channels_.find(irc_lower(channel));
         if (it == channels_.end()) return;
         for (const auto& m : it->second.members.all()) {
+            if (!only.empty() && !same(m.nick, only)) continue;
             if (m.userhost[0] && !m.is_operator() && !same(m.nick, me)) present.push_back({m.nick, std::string(m.nick) + "!" + m.userhost});
         }
     }
+    const bool accounts = guardian_.akicks_name(name_, channel, "account:");
     size_t removed = 0;
     for (const auto& user : present) {
+        const std::string account = accounts ? security_mgr_.identify(name_, user.first, user.second, channel).account : "";
         AkickEntry listed;
-        if (!guardian_.akick_match(name_, channel, user.second, listed)) continue;
+        if (!guardian_.akick_match(name_, channel, user.second, account, "", listed)) continue;
         if (security_mgr_.has_permission(name_, user.first, user.second, "mod", channel)) continue;
-        GuardianAction act;
-        act.type = "akick";
-        act.channel = channel;
-        act.nick = user.first;
-        act.mode = listed.mask;
-        act.reason = listed.reason.empty() ? "You are on the auto-kick list" : listed.reason;
-        execute_action(act);
+        akick(channel, user.first, listed);
         if (++removed >= AKICK_SWEEP) break;
     }
 }
@@ -244,7 +254,22 @@ std::pair<bool, std::string> IRCClient::lift_ban(const std::string& channel, con
         request_ops(channel);
         return {false, "I am not an operator in " + channel + "."};
     }
-    if (!g_memory.bans.remove(name_, channel, mode)) return {false, "That ban is not on record."};
+    bool known = g_memory.bans.remove(name_, channel, mode);
+    {
+        // only a mode that is on the server's list, word for word, goes into a MODE line from there
+        std::lock_guard<std::mutex> lock(state_mutex_);
+        auto it = channels_.find(irc_lower(channel));
+        if (it != channels_.end() && mode.size() > 3 && mode[0] == '+' && mode[2] == ' ') {
+            auto& entries = it->second.bans.entries;
+            const auto found = std::find_if(entries.begin(), entries.end(), [&](const ListedBan& b) { return b.mode == mode[1] && mode.compare(3, std::string::npos, b.mask) == 0; });
+            if (found != entries.end()) {
+                entries.erase(found);
+                if (it->second.bans.total) it->second.bans.total--;
+                known = true;
+            }
+        }
+    }
+    if (!known) return {false, "That ban is not on record."};
     std::string change = mode;
     change[0] = '-';
     send_raw("MODE " + channel + " " + change);

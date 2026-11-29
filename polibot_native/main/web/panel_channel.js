@@ -1,4 +1,4 @@
-// One channel's window: members, bans and mutes, and its lists (panel_access.js). Asked for only while open.
+// One channel's window: members, bans and mutes, its lists (panel_access.js) and filters (panel_filters.js). Asked for only while open.
 let openedChannel = null; // { network, channel }
 let channelData = null;
 
@@ -18,6 +18,7 @@ function openChannel(network, channel) {
   channelMessage('');
   showChannelTab('members');
   renderChannel();
+  renderFilters();
   channelDialog().showModal();
   loadChannel();
 }
@@ -44,8 +45,10 @@ async function loadChannel() {
   const asked = openedChannel;
   const data = await channelRequest({ action: 'channel_view' });
   if (data && asked === openedChannel) {
+    const first = !channelData;
     channelData = data;
     renderChannel();
+    if (first) renderFilters();
   }
 }
 
@@ -69,11 +72,13 @@ function renderChannel() {
   document.getElementById('channel-info').innerText = !d ? 'Loading…'
     : !d.joined ? `The bot is not in this channel (${openedChannel.network}).`
     : `${openedChannel.network} · ${d.members.length} present · the bot is ${d.op === 1 ? 'an operator' : 'not an operator'}${d.topic ? ' · Topic: ' + d.topic : ''}`;
-  // the lists are for administrators
+  // the lists and filters are for administrators
   document.querySelector('#channel-tabs [data-tab="lists"]').hidden = !d?.admin;
+  document.querySelector('#channel-tabs [data-tab="filters"]').hidden = !d?.admin;
   document.getElementById('akick-section').hidden = !d?.admin;
   renderMaskKinds();
   renderBans();
+  renderServerBans();
   renderMembers();
   renderAccess();
   renderChannelAkicks();
@@ -101,6 +106,35 @@ async function liftBan(ban) {
   if (!data) return;
   channelMessage(data.message);
   loadChannel();
+}
+
+// The server's own list, fetched on request: it can be long, and asking for it costs a line or two
+function renderServerBans() {
+  const server = channelData?.server_bans;
+  const entries = server?.loaded ? server.entries : [];
+  document.getElementById('server-bans-info').innerText = !server ? ''
+    : !server.loaded ? (server.waiting ? 'Waiting for the server…' : 'Not asked for yet.')
+    : `${server.total} on the server${server.most ? ` (it holds ${server.most})` : ''}${server.total > entries.length ? `; the first ${entries.length} are shown` : ''}.`
+      + (server.waiting ? ' Still waiting for the rest.' : '');
+  const ours = new Set((channelData?.bans || []).map(b => b.mode));
+  const rows = document.getElementById('server-ban-rows');
+  rows.innerHTML = entries.map((b, i) => `<tr>
+    <td><span class="pill ${b.mute ? 'pill-orange' : 'pill-red'}">${b.mute ? 'Mute' : 'Ban'}</span> <code>${esc(b.mode)}</code>
+      ${ours.has(b.mode) ? '<span class="pill pill-green">Set by the bot</span>' : ''}</td>
+    <td data-label="Set by">${esc(b.by) || '—'}</td>
+    <td data-label="When">${b.when ? esc(new Date(b.when * 1000).toLocaleString()) : '—'}</td>
+    <td class="row-actions"><button type="button" class="btn btn-sm" data-icon="unlock" data-server-ban="${i}">Lift</button></td>
+  </tr>`).join('') || `<tr><td colspan="4">${server?.loaded ? 'The list is empty.' : '—'}</td></tr>`;
+  rows.querySelectorAll('button[data-server-ban]').forEach(button => button.addEventListener('click', () => liftBan(entries[button.dataset.serverBan])));
+}
+
+async function loadServerBans() {
+  const data = await channelRequest({ action: 'ban_list' });
+  if (!data) return;
+  channelMessage(data.message);
+  loadChannel();
+  setTimeout(loadChannel, 1500);
+  setTimeout(loadChannel, 5000); // a long list takes a while
 }
 
 // Moderators mute; bans and the auto-kick list are for administrators
@@ -152,7 +186,7 @@ function memberActions(m) {
     m.akick?.length ? ['akick-del', 'Remove from Auto-Kick'] : ['akick-add', 'Add to Auto-Kick…']];
   const group = (label, items) => items.length
     ? `<optgroup label="${label}">${items.map(([value, text]) => `<option value="${value}">${text}</option>`).join('')}</optgroup>` : '';
-  return '<option value="">Actions…</option>' + group('Now', now) + group('Every time they join', always);
+  return '<option value="">Actions…</option>' + group('Now', now) + group('Lists', always);
 }
 
 // Why this member gets something, or is removed, without anybody asking

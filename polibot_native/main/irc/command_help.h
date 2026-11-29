@@ -10,3 +10,6 @@
 // 0 for an answer said aloud in a channel: the general commands only, and nobody's role.
 std::vector<std::string> help_text(const std::string& topic, const std::string& prefix, const std::string& bot_nick,
                                    int role_level, const std::string& version);
+
+// True if `word` (lower case, without the prefix) is a command of the bot or one of their short forms
+bool is_command(const std::string& word);

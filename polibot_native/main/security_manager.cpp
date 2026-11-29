@@ -586,6 +586,23 @@ bool SecurityManager::remove_user(const std::string& username, std::string& out_
     return false;
 }
 
+std::string SecurityManager::reset_owner_passwords() {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::string names;
+    for (auto& u : users_) {
+        if (get_role_level(u.global_role) < get_role_level("owner")) continue;
+        u.salt = generate_salt(8);
+        hash_password(DEFAULT_PASSWORD, u.salt, u.password_hash);
+        u.default_password = true;
+        end_sessions_locked(u.username);
+        names += (names.empty() ? "" : ", ") + u.username;
+    }
+    logins_ = LoginGuard(); // a forgotten password has usually been tried a few times
+    // in effect from here on; a write that fails is tried again, and reported, by the main loop
+    if (!names.empty()) persist_users();
+    return names;
+}
+
 std::vector<UserAccount> SecurityManager::list_users() {
     std::lock_guard<std::mutex> lock(mutex_);
     return users_;

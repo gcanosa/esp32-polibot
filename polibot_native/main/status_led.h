@@ -81,3 +81,6 @@ cJSON* status_led_state_json();    // what the LED is showing now, for the web p
 cJSON* status_led_settings_json(); // current settings and the defaults (caller owns it)
 // Saves any of "brightness" and the colour keys. Empty string on success, else why not.
 const char* status_led_save(const cJSON* changes);
+
+// A short quick blink: the BOOT button has done what it was held for
+void status_led_confirm();

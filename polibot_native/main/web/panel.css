@@ -135,7 +135,7 @@
   .row-actions .btn { margin: 1px 0; }
   .row-actions .btn:empty { width: 38px; padding: 0; }
   .row-actions select { width: 170px; }
-  #channel-tabs [hidden] { display: none; } /* .btn would show it */
+  .btn[hidden] { display: none; } /* .btn alone would show it */
   /* on a phone every row is a block of its own */
   @media (max-width: 720px) {
     .data-table, .data-table tbody, .data-table tr, .data-table td { display: block; }
