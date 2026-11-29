@@ -1,5 +1,11 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- Built with ESP-IDF 5.5.6 instead of 5.2.2, which no longer receives fixes. An update over the web keeps the board's bootloader and settings.
+- The TCP/IP task has 1 KB more stack, which the newer ESP-IDF uses.
+
 ## 0.2.2 - 2026-11-29
 
 ### Added

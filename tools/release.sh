@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the release files into firmware/: the update image, the first-install image, their SHA-256
-# hashes and the signed manifest. Needs ESP-IDF 5.2.2 loaded and the private signing key:
+# hashes and the signed manifest. Needs ESP-IDF 5.5.6 loaded and the private signing key:
 #   POLIBOT_SIGNING_KEY=/path/to/key.pem tools/release.sh "What changed, in one line"
 set -euo pipefail
 cd "$(dirname "$0")/.."
