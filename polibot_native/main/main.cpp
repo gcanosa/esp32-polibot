@@ -26,6 +26,7 @@
 #include "mdns.h"
 #include "notice_store.h"
 #include "recovery.h"
+#include "power.h"
 #include <algorithm>
 
 static const char* TAG = "MAIN";
@@ -127,6 +128,8 @@ extern "C" void app_main(void) {
 
     // 3. Initialize Core Subsystems
     g_settings.load();
+    power_apply();
+    g_config_mgr.register_rehash_listener([](cJSON*) { power_apply(); }); // after g_settings reloads
     g_memory.load("/spiffs", bot_clock());
     esp_register_shutdown_handler(save_before_restart); // restarts from IRC, the panel and updates
     g_security_mgr.load();

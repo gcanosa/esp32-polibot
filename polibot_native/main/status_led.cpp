@@ -1,3 +1,4 @@
+#include "power.h"
 #include "status_led.h"
 #include "irc_client.h"
 #include "web_server.h"
@@ -58,6 +59,7 @@ cJSON* status_led_state_json() {
     add_colour(o, "blink_colour", s.colour[web == WebUse::Visitor ? LED_VISITOR : LED_PANEL]);
     cJSON_AddNumberToObject(o, "period", s.period);
     cJSON_AddBoolToObject(o, "on", s.enabled && s.brightness > 0);
+    cJSON_AddBoolToObject(o, "power_saving", power_min_mhz() < CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ); // the leaf beside the LED
     return o;
 }
 

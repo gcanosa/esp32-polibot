@@ -52,6 +52,15 @@
 .user-badge { display: inline-flex; align-items: center; justify-content: center; gap: 8px; min-height: 38px; padding: 0 12px; border-radius: 8px;
               background: var(--accent-soft); color: var(--accent-ink); font-size: 0.8rem; font-weight: 600; overflow-wrap: anywhere; }
 
+.eco-leaf { display: inline-block; margin-left: 8px; vertical-align: middle; line-height: 0; color: var(--ok); }
+.eco-leaf[hidden] { display: none; }
+.eco-leaf svg { width: 1em; height: 1em; }
+.eco-leaf .leaf { fill: currentColor; stroke: currentColor; stroke-width: 1.5; stroke-linejoin: round; }
+.eco-leaf .vein { fill: none; stroke: var(--surface); stroke-width: 1.6; stroke-linecap: round; }
+.eco-leaf.off { color: var(--text); }
+.eco-leaf.off .leaf { fill: none; }
+.eco-leaf.off .vein { stroke: currentColor; }
+
 .led-dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; margin-left: 10px; vertical-align: middle;
            --led: var(--led-off); background: var(--led); box-shadow: 0 0 8px 1px var(--led); border: 1px solid var(--led-ring); }
 

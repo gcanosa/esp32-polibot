@@ -274,6 +274,8 @@ An IRC network counts as connected once the server has welcomed the bot. The LED
 
 The control panel's **Status LED** tab switches the LED off altogether (saving the few milliamps it draws; the board's red power LED is wired directly and stays on), and sets the blink interval (1 to 10 seconds), the colours and the brightness (12% by default). Changes apply within a second, without a restart or signing anyone out. The same pattern is drawn next to the title of the home page and the control panel; it follows within about three seconds. API: `GET /api/led` (login) and `POST /api/led` (administrator) with any of `enabled`, `period`, `brightness`, `no_wifi`, `no_irc`, `some_irc`, `all_irc`, `panel`, `visitor` (colours as `#rrggbb`).
 
+**Power saving** (on by default, **Bot Behaviour > Power Saving**): the CPU slows to 40 MHz while idle, 80 MHz while Wi-Fi works, and returns to 240 MHz when needed; firmware updates always run at full speed. IRC connections are unaffected. A leaf beside the LED is green while saving and an outline while not. After a crash or hang restart the device runs at full speed until the next restart.
+
 DevKitC-1 **v1.1** boards have the LED on GPIO38: change `LED_GPIO` in `main/led_driver.cpp`.
 
 ---
@@ -439,7 +441,7 @@ The version number lives in `version.txt`. For each release: change it, add an e
 
 ```text
 /ctcp PoliBOT VERSION
-PoliBOT v0.3.2 - Running on ESP32-S3 (2 cores @ 240 MHz, 16 MB flash) - ESP-IDF v6.1.1
+PoliBOT v0.3.3 - Running on ESP32-S3 (2 cores @ 240 MHz, 16 MB flash) - ESP-IDF v6.1.1
 ```
 
 ---

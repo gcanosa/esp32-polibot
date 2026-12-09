@@ -96,6 +96,8 @@ const FORMS = {
       int('save_minutes', 'Save to Flash Every (minutes)', 1, 1440)] },
     { title: 'Password Recovery', section: 'recovery', note: 'Holding the BOOT button on the board while it runs gives every owner account the default password, which then has to be replaced at once. Do not hold it while restarting: that starts the loader instead.', fields: [
       bool('button', 'Reset by BOOT Button'), int('hold_seconds', 'Hold It For (seconds)', 5, 60)] },
+    { title: 'Power Saving', section: 'power', note: 'The CPU slows down while it has nothing to do and speeds up by itself when needed: about half the power, and a cooler board. IRC connections are not affected. The CPU load on the home page reads higher while it is on.', fields: [
+      bool('save', 'Power Saving')] },
     { title: 'Reliability', section: 'health', note: 'A device whose IRC connection, main loop or web panel hangs restarts by itself; the event log keeps what led to it.', fields: [
       int('stuck_minutes', 'Restart When Unresponsive For (minutes, 0 = never)', 0, 60)] },
     { title: 'Alerts Outside IRC', section: 'alerts', note: 'Sent to a webhook or an ntfy topic, for what the report channel cannot tell. A saved address reads as ********.',

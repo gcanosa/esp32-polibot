@@ -1,6 +1,7 @@
 // Firmware update (OTA), owner only
 #include "web_server.h"
 #include "ota_manager.h"
+#include "power.h"
 #include <esp_system.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -33,6 +34,7 @@ esp_err_t WebServer::api_ota_status_handler(httpd_req_t* req) {
 esp_err_t WebServer::api_ota_upload_handler(httpd_req_t* req) {
     // ESP_FAIL closes the socket, so an unauthorised body is never drained
     if (!require_owner(req)) return ESP_FAIL;
+    const FullSpeed full_speed; // a slowed CPU must not stall a 2 MB upload
 
     std::vector<char> buf(4096);
     size_t remaining = req->content_len;

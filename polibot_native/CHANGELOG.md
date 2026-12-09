@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.3 - 2026-12-09
+
+### Added
+- Power saving: the CPU slows down while idle (40 MHz, 80 MHz while Wi-Fi works, full speed when a driver asks for it), about half the power and a cooler board. On by default; **Bot Behaviour > Power Saving** switches it off. After a crash or hang restart the device runs at full speed until the next restart.
+- A leaf beside the LED on the home page and in the panel: green while power saving is on, an outline while it is off, explained on hover. While saving, the CPU speed reads as a range (40–240 MHz) there and in `sysinfo`.
+- The sign-in form opens with the cursor in the username field: type it, Tab, the password, Enter.
+- Firmware updates (file upload and online) run at full speed whatever the power saving setting.
+
 ## 0.3.2 - 2026-11-29
 
 ### Added

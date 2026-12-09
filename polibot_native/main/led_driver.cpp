@@ -28,14 +28,16 @@ bool led_driver_init() {
     bytes.flags.msb_first = 1;
 
     return rmt_new_tx_channel(&channel, &s_channel) == ESP_OK &&
-           rmt_new_bytes_encoder(&bytes, &s_encoder) == ESP_OK &&
-           rmt_enable(s_channel) == ESP_OK;
+           rmt_new_bytes_encoder(&bytes, &s_encoder) == ESP_OK;
 }
 
 void led_driver_show(Rgb colour) {
     const uint8_t grb[3] = {colour.g, colour.r, colour.b};
     rmt_transmit_config_t transmit = {};
+    // enabled only while sending: an enabled channel holds the CPU at full speed (power saving)
+    if (!s_channel || rmt_enable(s_channel) != ESP_OK) return;
     if (rmt_transmit(s_channel, s_encoder, grb, sizeof(grb), &transmit) == ESP_OK) {
         rmt_tx_wait_all_done(s_channel, 50); // `grb` must stay alive until it is sent
     }
+    rmt_disable(s_channel);
 }

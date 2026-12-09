@@ -28,6 +28,9 @@ CONFIG_ESP_WIFI_STATIC_RX_BUFFER_NUM=10
 # TLS buffers in PSRAM (several encrypted IRC networks at once)
 CONFIG_MBEDTLS_EXTERNAL_MEM_ALLOC=y
 
+# The CPU may slow down while idle (power.cpp, "power" settings)
+CONFIG_PM_ENABLE=y
+
 # FreeRTOS & Tasks
 CONFIG_FREERTOS_HZ=1000
 # CPU load on the home page

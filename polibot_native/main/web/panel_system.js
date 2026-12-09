@@ -105,6 +105,11 @@ function showLed(led) {
   const dot = document.getElementById('led-dot');
   dot.title = `Status LED${led.on ? '' : ' (off)'}: ${LED_TEXT[led.state] || ''}${LED_USERS[led.web] || ''}`;
   dot.setAttribute('aria-label', dot.title);
+  const leaf = document.getElementById('eco-leaf');
+  leaf.hidden = false;
+  leaf.classList.toggle('off', !led.power_saving);
+  leaf.title = led.power_saving ? 'Power saving on: the CPU slows down while idle' : 'Power saving off: the CPU runs at full speed';
+  leaf.setAttribute('aria-label', leaf.title);
   drawLed();
 }
 setInterval(drawLed, 100);

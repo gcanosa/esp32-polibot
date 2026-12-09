@@ -63,7 +63,7 @@
   <div class="brand">
     <img src="/logo.webp" alt="PoliBOT ESP32-S3 logo" width="53" height="72">
     <div>
-      <h1>PoliBOT Sentry<span id="led-dot" class="led-dot" role="img" aria-label="Status LED"></span></h1>
+      <h1>PoliBOT Sentry<span id="led-dot" class="led-dot" role="img" aria-label="Status LED"></span><span id="eco-leaf" class="eco-leaf" role="img" hidden><svg viewBox="0 0 24 24" aria-hidden="true"><path class="leaf" d="M4 20C4 10 10 4 20 4c0 10-6 16-16 16z"/><path class="vein" d="M5 19 14 10"/></svg></span></h1>
       <p>IRC guardian bot <span id="version"></span></p>
     </div>
   </div>
@@ -175,6 +175,11 @@ function showLed(led) {
   const dot = document.getElementById('led-dot');
   dot.title = `Status LED${led.on ? '' : ' (off)'}: ${LED_TEXT[led.state] || ''}${LED_USERS[led.web] || ''}`;
   dot.setAttribute('aria-label', dot.title);
+  const leaf = document.getElementById('eco-leaf');
+  leaf.hidden = false;
+  leaf.classList.toggle('off', !led.power_saving);
+  leaf.title = led.power_saving ? 'Power saving on: the CPU slows down while idle' : 'Power saving off: the CPU runs at full speed';
+  leaf.setAttribute('aria-label', leaf.title);
   drawLed();
 }
 setInterval(drawLed, 100);
@@ -189,7 +194,9 @@ function show(s) {
   if (s.storage) gauges.push(gauge('Settings storage', Math.round(s.storage.used * 100 / s.storage.total), `${size(s.storage.used)} of ${size(s.storage.total)}`));
   $('gauges').replaceChildren(...gauges);
 
-  $('chips').replaceChildren(...[`${s.cores} cores · ${s.cpu_mhz} MHz`, `${size(s.flash_bytes)} flash`,
+  // with power saving the speed changes many times a second: show its range
+  const speed = s.cpu_min_mhz < s.cpu_mhz ? `${s.cpu_min_mhz}–${s.cpu_mhz} MHz` : `${s.cpu_mhz} MHz`;
+  $('chips').replaceChildren(...[`${s.cores} cores · ${speed}`, `${size(s.flash_bytes)} flash`,
     s.psram.total ? `${Math.round(s.psram.total / 1048576)} MB PSRAM` : null, ...s.radio].filter(Boolean).map(text => el('li', text)));
   $('stats').replaceChildren(...[['Uptime', duration(s.uptime_s)], ['IRC networks', `${s.irc.connected} of ${s.irc.networks}`], ['Channels', s.irc.channels],
     ['Chip temperature', s.temperature_c === undefined ? '–' : s.temperature_c.toFixed(1) + ' °C']].map(([label, value]) => {
@@ -204,7 +211,7 @@ function show(s) {
   ]);
   list('hardware', [
     ['Chip', `${s.chip} (revision ${s.revision})`],
-    ['Processor', `${s.cores} cores at ${s.cpu_mhz} MHz`],
+    ['Processor', `${s.cores} cores at ${speed}` + (s.cpu_min_mhz < s.cpu_mhz ? ' (power saving)' : '')],
     ['Flash', size(s.flash_bytes)],
     ['PSRAM', s.psram.total ? Math.round(s.psram.total / 1048576) + ' MB' : 'None'],
     ['Internal RAM for programs', size(s.ram.total)],

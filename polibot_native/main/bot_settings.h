@@ -118,6 +118,8 @@ struct BotSettings {
     // "recovery": holding the BOOT button gives the owner accounts the default password again
     bool recovery_button = true;
     int recovery_hold_seconds = 10;
+    // "power"
+    bool power_save = true; // the CPU slows down while idle
 };
 
 BotSettings parse_bot_settings(const cJSON* root);

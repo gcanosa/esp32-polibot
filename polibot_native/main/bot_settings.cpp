@@ -101,6 +101,7 @@ const BoolField BOOLS[] = {
     {"alerts", "on_low_memory", &S::alert_memory},
     {"history", "enabled", &S::history_enabled},
     {"recovery", "button", &S::recovery_button},
+    {"power", "save", &S::power_save},
 };
 const TextField TEXTS[] = {
     {"moderation", "mask_style", &S::mask_style, "host userhost nick"},

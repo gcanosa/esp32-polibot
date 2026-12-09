@@ -2,6 +2,7 @@
 #include "irc_client.h"
 #include "status_led.h"
 #include "config_manager.h"
+#include "power.h"
 #include <esp_app_desc.h>
 #include <esp_chip_info.h>
 #include <esp_flash.h>
@@ -107,7 +108,8 @@ cJSON* system_info_json() {
     cJSON_AddStringToObject(o, "chip", CHIP_NAME);
     cJSON_AddStringToObject(o, "revision", ("v" + std::to_string(chip.revision / 100) + "." + std::to_string(chip.revision % 100)).c_str());
     cJSON_AddNumberToObject(o, "cores", chip.cores);
-    cJSON_AddNumberToObject(o, "cpu_mhz", CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ);
+    cJSON_AddNumberToObject(o, "cpu_mhz", CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ); // the top speed
+    cJSON_AddNumberToObject(o, "cpu_min_mhz", power_min_mhz());
     cJSON_AddNumberToObject(o, "flash_bytes", flash_bytes);
     cJSON* radio = cJSON_AddArrayToObject(o, "radio");
     if (chip.features & CHIP_FEATURE_WIFI_BGN) cJSON_AddItemToArray(radio, cJSON_CreateString("Wi-Fi 2.4 GHz"));
@@ -177,7 +179,9 @@ std::string system_info_line() {
     std::string line = "Sysinfo for '" + std::string(cJSON_IsString(name) ? name->valuestring : "PoliBOT") + "': ";
     snprintf(buf, sizeof(buf), "PoliBOT v%s on ESP-IDF %s (FreeRTOS) powered by %s %s, ", text("version"), text("idf"), text("chip"), text("revision"));
     line += buf;
-    snprintf(buf, sizeof(buf), "CPU: %dx %s @ %d MHz (load %s), ", (int)number(info, "cores"), CPU_CORE, (int)number(info, "cpu_mhz"), load.c_str());
+    const int top = (int)number(info, "cpu_mhz"), low = (int)number(info, "cpu_min_mhz");
+    const std::string speed = low < top ? std::to_string(low) + "-" + std::to_string(top) + " MHz, power saving" : std::to_string(top) + " MHz";
+    snprintf(buf, sizeof(buf), "CPU: %dx %s @ %s (load %s), ", (int)number(info, "cores"), CPU_CORE, speed.c_str(), load.c_str());
     line += buf;
     snprintf(buf, sizeof(buf), "RAM: %d/%d KB, ", (int)((number(ram, "total") - number(ram, "free")) / 1024), (int)(number(ram, "total") / 1024));
     line += buf;

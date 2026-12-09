@@ -24,10 +24,16 @@ function showToast(msg) {
   setTimeout(() => { t.style.display = 'none'; }, 3000);
 }
 
+// the cursor waits in the username field: type, Tab to the password, Enter signs in
+function showLogin() {
+  document.getElementById('login-modal').style.display = 'flex';
+  document.getElementById('login-username').focus();
+}
+
 async function checkAuth() {
   const token = localStorage.getItem('polibot_token');
   if (!token) {
-    document.getElementById('login-modal').style.display = 'flex';
+    showLogin();
     return false;
   }
   try {
@@ -46,11 +52,11 @@ async function checkAuth() {
       return true;
     } else {
       localStorage.removeItem('polibot_token');
-      document.getElementById('login-modal').style.display = 'flex';
+      showLogin();
       return false;
     }
   } catch(e) {
-    document.getElementById('login-modal').style.display = 'flex';
+    showLogin();
     return false;
   }
 }
@@ -86,7 +92,7 @@ function sessionExpired() {
   currentUser = null;
   document.getElementById('user-profile-badge').innerText = 'Not signed in';
   document.querySelectorAll('dialog').forEach(d => d.close()); // they would cover the sign-in form
-  document.getElementById('login-modal').style.display = 'flex';
+  showLogin();
 }
 
 async function performLogin() {

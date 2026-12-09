@@ -1,5 +1,6 @@
 #include "ota_manager.h"
 #include "log_buffer.h"
+#include "power.h"
 #include <esp_log.h>
 #include <esp_system.h>
 #include <esp_crt_bundle.h>
@@ -226,7 +227,10 @@ static bool downloaded_as_expected(const ImageCheck& expected, int length) {
 
 void OtaManager::url_ota_task_entry(void* pv) {
     OtaManager* self = static_cast<OtaManager*>(pv);
-    self->run_url_ota();
+    {
+        const FullSpeed full_speed;
+        self->run_url_ota();
+    }
     vTaskDelete(NULL);
 }
 

@@ -1,8 +1,8 @@
 {
- "version": "0.3.2",
+ "version": "0.3.3",
  "board": "esp32s3-n16r8",
- "file": "polibot-0.3.2-update.bin",
- "size": 2046400,
- "sha256": "1d7dd04d5e1652abd47f3301d294d54441f16c081497e73d528e4637e169faf7",
- "notes": "Exempt lists and per-channel filters, auto-kick by account or real name, server ban list, moderation history, custom replies, announcements, owner password reset by BOOT button."
+ "file": "polibot-0.3.3-update.bin",
+ "size": 2055808,
+ "sha256": "40c0f29869222b1f388ceb3d7714df46d09fa2c9f8732ebcf2e5ce3f6825e053",
+ "notes": "Power saving: the CPU slows down while idle for a cooler board, without affecting IRC; a leaf shows it. Updates run at full speed. The sign-in form starts in the username field."
 }

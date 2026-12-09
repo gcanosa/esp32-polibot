@@ -20,6 +20,7 @@ idf_component_register(
         "mdns.cpp"
         "button.cpp"
         "recovery.cpp"
+        "power.cpp"
         # logic: no ESP-IDF, tested on a PC
         "logic/access_list.cpp"
         "logic/account_book.cpp"
@@ -107,6 +108,7 @@ idf_component_register(
         esp_driver_rmt
         esp_driver_tsens
         esp_timer
+        esp_pm
         lwip
         esp-tls
         app_update
