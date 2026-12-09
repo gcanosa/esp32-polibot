@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+### Changed
+- `autoop`, `autohop`, `autovoice` and `exempt` `add` still save the entry for a channel the bot has not joined, but now say so: "I am not in #chan, so nothing happens until I join."
+
 ## 0.3.3 - 2026-12-09
 
 ### Added

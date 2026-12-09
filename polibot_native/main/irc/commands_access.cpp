@@ -41,7 +41,10 @@ bool IRCClient::access_command(Command& c) {
     }
     c.audit = true;
     review_modes(ch, typed, sub == "add" ? auto_bit(mode) : 0);
-    send_privmsg(c.reply_to, (sub == "add" ? "Added " + who + " to the " : "Removed " + who + " from the ") + list + ".");
+    // saved all the same: the list may be set up before the bot joins, but a typo in the name would pass unnoticed
+    const bool absent = sub == "add" && !contains_ci(get_joined_channels(), ch);
+    send_privmsg(c.reply_to, (sub == "add" ? "Added " + who + " to the " : "Removed " + who + " from the ") + list + "." +
+                             (absent ? " Note: I am not in " + ch + ", so nothing happens until I join." : ""));
     return true;
 }
 
