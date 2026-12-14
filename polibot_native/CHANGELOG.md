@@ -3,7 +3,22 @@
 ## Unreleased
 
 ### Changed
+- Account passwords are stored with a slow hash (PBKDF2-HMAC-SHA256, 128-bit salt) instead of one SHA-256. Existing passwords keep working and are converted at their next sign-in. Firmware up to 0.3.3 cannot read converted ones: after going back, the BOOT button resets the owner password.
+- The web API no longer lets other websites read its answers (`Access-Control-Allow-Origin: *` is gone).
 - `autoop`, `autohop`, `autovoice` and `exempt` `add` still save the entry for a channel the bot has not joined, but now say so: "I am not in #chan, so nothing happens until I join."
+- `config.json` is stored without indentation, so every save writes less to flash.
+- Changing accounts in the panel no longer makes the IRC connections wait for the flash.
+- Wrong current passwords in the panel's password change count towards the sign-in pause.
+
+### Fixed
+- Saving a channel's settings could undo an auto-kick, access list or other channel change made at the same moment.
+- A ban or mute lifted by somebody else stayed in `bans`, kept its person from automatic op and voice, and was lifted again when its time was up.
+- Colour and style codes inside a forbidden word hid it, and the caps filter counted the hidden word `ACTION` of a `/me`.
+- After a send that failed halfway, the connection stayed in use and the next line could be glued to the broken one. It now reconnects.
+- A rehash that failed was reported as done; a restart from the panel ended without an answer.
+- Signing out of the panel could leave the session open on the device, because the page reloaded before the request was sent.
+- Rehash, reconnect and reboot buttons said they had worked even when the device refused.
+- An empty nickname or ident in a network's settings falls back to the default, and the floating limit's numbers are kept between 0 and 1000.
 
 ## 0.3.3 - 2026-12-09
 

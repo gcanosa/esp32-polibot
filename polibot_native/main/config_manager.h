@@ -39,13 +39,10 @@ public:
 
     // Updates
     bool set_item(const char* key, cJSON* item);
-    bool replace_from_json_string(const std::string& json_str);
     // Saves `next` as the whole configuration and takes ownership of it; on failure nothing changes
     bool replace_root(cJSON* next);
     // Edits the configuration in place and saves it; nothing is saved if `change` returns false
     bool update(const std::function<bool(cJSON* root)>& change);
-
-    std::string to_string(bool formatted = false);
 
 private:
     std::string filepath_;

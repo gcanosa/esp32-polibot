@@ -163,7 +163,11 @@ bool IRCClient::write_locked(const std::string& out) {
     while (done < out.size()) {
         ssize_t n = tls_handle_ ? esp_tls_conn_write(tls_handle_, out.data() + done, out.size() - done)
                                 : send(sock_fd_, out.data() + done, out.size() - done, 0);
-        if (n <= 0) return false;
+        if (n <= 0) {
+            // half a line may be out, and the next would be glued to it: the read loop ends the connection
+            shutdown(sock_fd_, SHUT_RDWR);
+            return false;
+        }
         done += n;
     }
     return true;

@@ -6,6 +6,8 @@
 
 // The text without colour and style codes, which would otherwise hide an address
 std::string strip_formatting(const std::string& text);
+// What people read of a line: the same, and without the wrapping of a /me
+std::string plain_text(const std::string& message);
 
 // The first advertisement in a line, in lower case: the host of a web address, or (if `channels`) the
 // name of a channel other than `here`. "" if there is none. `allowed` names domains, separated by commas

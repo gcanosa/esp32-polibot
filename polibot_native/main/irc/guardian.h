@@ -33,6 +33,9 @@ struct DynamicLimitConfig {
     int min_limit = 5;
 };
 
+// Places from a number in the settings: the range the dynlimit command takes
+inline int limit_slots(const cJSON* number) { return std::min(std::max(number->valueint, 0), 1000); }
+
 struct EntryMsgConfig {
     bool enabled = true;
     bool notice = true;
@@ -95,7 +98,8 @@ public:
 
     // Rules are stored as "network/#channel"; a plain "#channel" entry applies to every network without its own
     ChannelGuardianConfig get_channel_config(const std::string& network, const std::string& channel);
-    void save_channel_config(const std::string& network, const std::string& channel, const ChannelGuardianConfig& cfg);
+    // In effect at once; false if it could not be saved
+    bool save_channel_config(const std::string& network, const std::string& channel, const ChannelGuardianConfig& cfg);
     std::vector<std::string> get_global_badwords();
     AutoModeRules auto_modes(const std::string& network, const std::string& channel); // nothing is copied
 
@@ -149,7 +153,7 @@ private:
     std::map<std::string, ChannelGuardianConfig> channel_settings_;
     std::vector<AkickEntry> akicks_;
     AccessList access_;
-    std::mutex access_saving_; // one change of the lists at a time
+    std::mutex list_saving_; // one change of the access or auto-kick lists at a time
 
     // Message history tracking
     RateWindow messages_{256};

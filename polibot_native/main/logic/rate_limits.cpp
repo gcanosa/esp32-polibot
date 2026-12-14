@@ -1,4 +1,5 @@
 #include "rate_limits.h"
+#include "spam.h"
 #include <algorithm>
 #include <cctype>
 #include <cstring>
@@ -82,16 +83,8 @@ bool LoginGuard::failed(const std::string& source, int64_t now, int max_attempts
 static std::string normalise(const std::string& text) {
     std::string out;
     out.reserve(text.size());
-    for (size_t i = 0; i < text.size(); i++) {
-        const unsigned char c = text[i];
-        if (c == 3) { // colour: followed by up to two digits, and optionally a comma and two more
-            auto digits = [&] { for (int n = 0; n < 2 && i + 1 < text.size() && std::isdigit((unsigned char)text[i + 1]); n++) i++; };
-            digits();
-            if (i + 2 < text.size() && text[i + 1] == ',' && std::isdigit((unsigned char)text[i + 2])) {
-                i++;
-                digits();
-            }
-        } else if (c == ' ') {
+    for (const unsigned char c : strip_formatting(text)) {
+        if (c == ' ') {
             if (!out.empty() && out.back() != ' ') out += ' ';
         } else if (c >= 32) {
             out += (char)std::tolower(c);

@@ -120,8 +120,8 @@ std::vector<IrcSettings> parse_networks(const cJSON* root) {
         s.port = json_int(n, "port", s.port);
         s.ssl = json_bool(n, "ssl", s.ssl);
         s.ssl_verify = json_bool(n, "ssl_verify", s.ssl_verify);
-        s.nick = json_string(n, "nick", s.nick);
-        s.ident = json_string(n, "ident", s.ident);
+        if (const std::string nick = trim(json_string(n, "nick")); !nick.empty()) s.nick = nick;
+        if (const std::string ident = trim(json_string(n, "ident")); !ident.empty()) s.ident = ident;
         s.realname = json_string(n, "realname", s.realname);
         s.alt_nick = trim(json_string(n, "alt_nick"));
         s.account = trim(json_string(n, "account"));

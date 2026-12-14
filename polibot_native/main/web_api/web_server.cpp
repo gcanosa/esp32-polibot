@@ -142,7 +142,6 @@ esp_err_t WebServer::send_json(httpd_req_t* req, cJSON* json, int status_code) {
     else httpd_resp_set_status(req, "200 OK");
 
     httpd_resp_set_type(req, "application/json");
-    httpd_resp_set_hdr(req, "Access-Control-Allow-Origin", "*");
     esp_err_t res = httpd_resp_send(req, printed, strlen(printed));
     cJSON_free(printed);
     return res;

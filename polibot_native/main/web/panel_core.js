@@ -133,7 +133,7 @@ async function performLogin() {
 function performLogout() {
   const token = localStorage.getItem('polibot_token');
   if (token) {
-    fetch('/api/logout', { method: 'POST', headers: getAuthHeader() });
+    fetch('/api/logout', { method: 'POST', headers: getAuthHeader(), keepalive: true }); // outlives the reload below
   }
   localStorage.removeItem('polibot_token');
   location.reload();

@@ -58,13 +58,7 @@ esp_err_t WebServer::api_login_handler(httpd_req_t* req) {
 
 // 3. POST /api/logout
 esp_err_t WebServer::api_logout_handler(httpd_req_t* req) {
-    char auth_hdr[128] = {0};
-    if (httpd_req_get_hdr_value_str(req, "Authorization", auth_hdr, sizeof(auth_hdr)) == ESP_OK) {
-        std::string h = auth_hdr;
-        if (h.rfind("Bearer ", 0) == 0) {
-            g_security_mgr.destroy_web_session(h.substr(7));
-        }
-    }
+    g_security_mgr.destroy_web_session(get_token(req));
     cJSON* res = cJSON_CreateObject();
     cJSON_AddStringToObject(res, "status", "ok");
     return send_json(req, res, 200);
@@ -107,8 +101,15 @@ esp_err_t WebServer::api_password_handler(httpd_req_t* req) {
     const std::string next = cJSON_IsString(new_i) ? new_i->valuestring : "";
     cJSON_Delete(p);
 
+    const std::string source = "web " + client_address(req); // counted together with failed sign-ins
+    if (const int wait = g_security_mgr.login_blocked_for(source)) {
+        return send_message(req, 429, "Too many wrong passwords. Try again in " + format_duration(wait) + ".");
+    }
     UserAccount checked;
-    if (!g_security_mgr.authenticate(user.username, current, checked)) return send_message(req, 403, "The current password is wrong.");
+    if (!g_security_mgr.authenticate(user.username, current, checked)) {
+        g_security_mgr.login_failed(source);
+        return send_message(req, 403, "The current password is wrong.");
+    }
     auto result = g_security_mgr.set_password(user.username, next, get_token(req));
     return send_message(req, result.first ? 200 : 400, result.second);
 }

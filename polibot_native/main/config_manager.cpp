@@ -221,7 +221,7 @@ bool ConfigManager::write_now() {
         // readers wait only while the text is made, not while it is written
         std::lock_guard<std::mutex> lock(mutex_);
         pending_ = false; // what changes from here on needs another write
-        printed = root_ ? cJSON_Print(root_) : nullptr;
+        printed = root_ ? cJSON_PrintUnformatted(root_) : nullptr;
     }
     const bool ok = printed && write_file(printed);
     free(printed);
@@ -230,7 +230,7 @@ bool ConfigManager::write_now() {
 }
 
 bool ConfigManager::write_both_locked() {
-    char* printed = root_ ? cJSON_Print(root_) : nullptr;
+    char* printed = root_ ? cJSON_PrintUnformatted(root_) : nullptr;
     const bool ok = printed && write_file(printed);
     free(printed);
     pending_ = !ok;
@@ -366,27 +366,4 @@ bool ConfigManager::replace_root(cJSON* next) {
     }
     cJSON_Delete(previous);
     return true;
-}
-
-bool ConfigManager::replace_from_json_string(const std::string& json_str) {
-    cJSON* new_root = cJSON_Parse(json_str.c_str());
-    if (!new_root) return false;
-
-    {
-        std::lock_guard<std::mutex> lock(mutex_);
-        if (root_) cJSON_Delete(root_);
-        root_ = new_root;
-    }
-    save();
-    return true;
-}
-
-std::string ConfigManager::to_string(bool formatted) {
-    std::lock_guard<std::mutex> lock(mutex_);
-    if (!root_) return "{}";
-    char* s = formatted ? cJSON_Print(root_) : cJSON_PrintUnformatted(root_);
-    if (!s) return "{}";
-    std::string res(s);
-    free(s);
-    return res;
 }

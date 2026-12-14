@@ -33,33 +33,35 @@ async function saveConfig() {
 }
 
 async function rehashConfig() {
-  await fetch('/api/action', {
+  const res = await fetch('/api/action', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
     body: JSON.stringify({ action: 'rehash' })
   });
-  showToast('Rehashed successfully!');
+  showToast(res.ok ? 'Rehashed successfully!' : 'The rehash failed.');
   fetchStatus();
 }
 
 async function reconnectIRC() {
-  await fetch('/api/action', {
+  const res = await fetch('/api/action', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
     body: JSON.stringify({ action: 'reconnect' })
   });
-  showToast('Reconnection requested.');
+  showToast(res.ok ? 'Reconnection requested.' : 'Reconnecting was refused.');
   fetchStatus();
 }
 
 async function rebootESP() {
   if (confirm('Reboot the ESP32-S3 Sentry device?')) {
-    await fetch('/api/action', {
+    const res = await fetch('/api/action', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json', ...getAuthHeader() },
       body: JSON.stringify({ action: 'reboot' })
     });
-    alert('Device is rebooting. Web panel will reload shortly.');
+    if (!res.ok) return alert('Rebooting needs the admin role.');
+    setOtaBusy(true); // no polling meanwhile
+    waitForReboot();
   }
 }
 

@@ -72,8 +72,9 @@ public:
     void on_rehash(cJSON* root);
 
     // Crypto & Hashing
-    static std::string generate_salt(size_t hex_len = 8);
+    static std::string generate_salt(size_t hex_len);
     static std::string compute_sha256_hex(const std::string& input);
+    // Makes a new salt. Slow on purpose, as is verify_password: call neither with mutex_ held.
     static bool hash_password(const std::string& password, std::string& salt, std::string& out_hash);
     static bool verify_password(const std::string& password, const std::string& salt, const std::string& expected_hash);
 
@@ -127,7 +128,7 @@ public:
     // Their names, "" if there is none.
     std::string reset_owner_passwords();
 
-    bool persist_users();
+    bool persist_users(std::unique_lock<std::mutex>& lock); // releases it: nobody waits for the flash
 
 private:
     ConfigManager& config_mgr_;

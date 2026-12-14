@@ -41,8 +41,6 @@ public:
     void confirm_running_image();
 
     // Partition & App details
-    std::string get_running_partition_name();
-    std::string get_next_partition_name();
     OtaStatus get_status();
 
     // Stream-based upload (from Web POST)

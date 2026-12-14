@@ -7,12 +7,6 @@
 #include <cJSON.h>
 #include "config_manager.h"
 
-struct TimezonePreset {
-    const char* label;      // e.g. "Europe/Madrid (CET/CEST)"
-    const char* location;   // e.g. "Europe/Madrid"
-    const char* posix_tz;   // e.g. "CET-1CEST,M3.5.0,M10.5.0/3"
-};
-
 class NtpManager {
 public:
     explicit NtpManager(ConfigManager& config_mgr);
@@ -27,15 +21,9 @@ public:
     std::string get_server() const;
     std::string get_timezone() const;
     std::string get_location() const;
-    int64_t get_epoch_seconds() const;
 
     // Returns formatted local time string, e.g. "2026-11-25 01:45:00 CET"
     std::string get_formatted_time(const std::string& fmt = "%Y-%m-%d %H:%M:%S %Z");
-
-    // Dynamic config updates
-    void update_config(bool enabled, const std::string& server, const std::string& tz_str, const std::string& location);
-
-    static const std::vector<TimezonePreset>& get_presets();
 
 private:
     ConfigManager& config_mgr_;

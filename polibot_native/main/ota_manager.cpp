@@ -68,16 +68,6 @@ void OtaManager::confirm_running_image() {
     }
 }
 
-std::string OtaManager::get_running_partition_name() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return current_status_.running_partition;
-}
-
-std::string OtaManager::get_next_partition_name() {
-    std::lock_guard<std::mutex> lock(mutex_);
-    return current_status_.next_partition;
-}
-
 OtaStatus OtaManager::get_status() {
     std::lock_guard<std::mutex> lock(mutex_);
     return current_status_;

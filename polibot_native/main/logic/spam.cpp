@@ -93,6 +93,11 @@ std::string strip_formatting(const std::string& text) {
     return out;
 }
 
+std::string plain_text(const std::string& message) {
+    static const std::string ACTION = "\x01" "ACTION ";
+    return strip_formatting(message.compare(0, ACTION.size(), ACTION) == 0 ? message.substr(ACTION.size()) : message);
+}
+
 std::string find_advert(const std::string& message, const std::string& here, bool channels, const std::string& allowed) {
     const std::string room = irc_lower(here);
     std::string found;

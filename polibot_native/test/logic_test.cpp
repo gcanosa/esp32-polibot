@@ -294,6 +294,10 @@ static void releases() {
 }
 
 static void spam() {
+    // what the bad word and caps filters look at
+    assert(plain_text("b\x02" "ad\x03" "04,01word\x0f") == "badword");
+    assert(plain_text("\x01" "ACTION waves\x01") == "waves\x01");
+    assert(plain_text("ACTION stations") == "ACTION stations");
     auto advert = [](const char* line, bool channels = true, const char* allowed = "") { return find_advert(line, "#here", channels, allowed); };
     assert(advert("look at HTTP://Bad.Example/x now") == "bad.example" && advert("(https://a.example)") == "a.example");
     assert(advert("www.bad.example") == "www.bad.example" && advert("join discord.gg/abc123") == "discord.gg");

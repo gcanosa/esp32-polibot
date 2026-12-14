@@ -20,7 +20,7 @@ High-performance, hardware-accelerated C/C++ firmware: **PoliBOT Sentry**, engin
 
 ## Architecture & Performance Highlights
 
-- **Hardware-Accelerated SHA-256**: Password hashing uses the ESP32-S3 cryptographic hardware (PSA Crypto, `psa_hash_compute`).
+- **Slow Password Hashes**: Account passwords are stored as PBKDF2-HMAC-SHA256 with a random 128-bit salt, taking about 0.3 seconds a check, so a leaked settings file is hard to guess passwords from.
 - **Compact IRC Engine**: Each network has its own task, which handles the server's lines as they arrive. Large or rarely used data is kept in external RAM, and the saved lists have fixed upper sizes.
 - **Embedded Web Control Panel**: The pages in `web/` (HTML, style sheets and one script per subject) are packed with gzip while building, compiled into the firmware and sent straight from flash.
 - **NTP Network Time & Automatic Timezone Sync**: Synchronizes with atomic NTP servers (`pool.ntp.org`) on boot, with customizable city/country presets and POSIX daylight saving rules.
@@ -39,7 +39,7 @@ and `web/` (the pages). Large or rarely used data is kept in PSRAM.
 | :--- | :--- | :--- |
 | **Main Orchestrator** | `main/main.cpp` | FreeRTOS multitasking across both Xtensa cores, NVS initialization, and heartbeat task. |
 | **Config Manager** | `main/config_manager.cpp`, `.h` | Thread-safe `cJSON` manager backed by `/spiffs/config.json` with live rehash listeners. |
-| **Hardware Security** | `main/security_manager.cpp`, `.h` | Hardware SHA-256, crypto RNG salt generator, role hierarchy, IRC PM auth, and web token sessions. |
+| **Hardware Security** | `main/security_manager.cpp`, `.h` | PBKDF2 password hashes, crypto RNG salt generator, role hierarchy, IRC PM auth, and web token sessions. |
 | **WiFi Manager** | `main/wifi_manager.cpp`, `.h`, `wifi_policy.h` | Station mode with automatic reconnection and a fallback setup access point. |
 | **Guardian Sentry** | `main/irc/guardian.*` | Anti-flood, word blacklist, anti-caps, repeated text, join floods, auto-kick list, escalation and entry rules. |
 | **IRC Engine** | `main/irc/irc_*.cpp` | One task per network (TLS or TCP), operator status, protection actions, report channel, dynamic floating limits (`+l`). |
@@ -490,6 +490,8 @@ The device offers a release only if the list carries a signature made with the k
 **Rollback protection.** A newly installed image must run for 30 seconds with the network up and the web panel started before it is kept. If it crashes, is reset, or loses power before that, the bootloader returns to the previous firmware. Further updates are refused during that window.
 
 **Passwords.** The web API never returns stored passwords: they read as `********`, and saving that value keeps the stored one. Status, configuration and logs need a login.
+
+Passwords set with 0.3.3 or earlier keep working and get the stronger hash at their next sign-in. Firmware up to 0.3.3 cannot read that hash: after going back to it, use [the BOOT button](#forgotten-password) to get in again (0.3.2 and later).
 
 **Security.** HTTPS downloads are verified against the ESP-IDF root certificate bundle (self-signed certificates are rejected). Plain `http://` URLs are accepted for local servers but are not authenticated, and the web panel itself is plain HTTP, so only update over a network you trust.
 

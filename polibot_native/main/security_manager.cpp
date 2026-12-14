@@ -1,5 +1,6 @@
 #include "security_manager.h"
 #include "bot_settings.h"
+#include <esp_ota_ops.h>
 #include <esp_random.h>
 #include <esp_timer.h>
 #include <esp_log.h>
@@ -8,8 +9,8 @@
 #include <cctype>
 #include <cstring>
 #include <strings.h>
-#include <iomanip>
-#include <sstream>
+#include <cstdio>
+#include <cstdlib>
 
 static const char* TAG = "SECURITY";
 
@@ -29,6 +30,10 @@ static std::string session_key(const std::string& network, const std::string& ni
     std::transform(key.begin(), key.end(), key.begin(), ::tolower);
     return key;
 }
+
+// Stored as "pbkdf2:<rounds>:<hex>"; releases up to 0.3.3 stored one SHA-256 of salt + password
+static constexpr char SLOW_HASH[] = "pbkdf2:";
+static bool is_slow_hash(const std::string& hash) { return hash.rfind(SLOW_HASH, 0) == 0; }
 
 SecurityManager::SecurityManager(ConfigManager& config_mgr) : config_mgr_(config_mgr) {
     config_mgr_.register_rehash_listener([this](cJSON* root) {
@@ -87,7 +92,7 @@ void SecurityManager::load() {
             cJSON_ArrayForEach(account, cJSON_GetObjectItemCaseSensitive(item, "accounts")) {
                 if (cJSON_IsString(account) && account->valuestring[0]) ua.accounts.push_back(account->valuestring);
             }
-            ua.default_password = verify_password(DEFAULT_PASSWORD, ua.salt, ua.password_hash);
+            ua.default_password = !is_slow_hash(ua.password_hash) && verify_password(DEFAULT_PASSWORD, ua.salt, ua.password_hash);
 
             users_.push_back(ua);
         }
@@ -103,16 +108,20 @@ void SecurityManager::on_rehash(cJSON* root) {
     ESP_LOGI(TAG, "Security Manager rehashed. Active sessions cleared.");
 }
 
-std::string SecurityManager::generate_salt(size_t hex_len) {
-    size_t byte_len = hex_len / 2;
-    std::vector<uint8_t> rand_bytes(byte_len);
-    esp_fill_random(rand_bytes.data(), byte_len);
-
-    std::ostringstream oss;
-    for (uint8_t b : rand_bytes) {
-        oss << std::hex << std::setw(2) << std::setfill('0') << (int)b;
+static std::string to_hex(const uint8_t* bytes, size_t size) {
+    std::string text;
+    for (size_t i = 0; i < size; i++) {
+        char pair[3];
+        snprintf(pair, sizeof(pair), "%02x", bytes[i]);
+        text += pair;
     }
-    return oss.str().substr(0, hex_len);
+    return text;
+}
+
+std::string SecurityManager::generate_salt(size_t hex_len) {
+    std::vector<uint8_t> rand_bytes(hex_len / 2);
+    esp_fill_random(rand_bytes.data(), rand_bytes.size());
+    return to_hex(rand_bytes.data(), rand_bytes.size());
 }
 
 std::string SecurityManager::compute_sha256_hex(const std::string& input) {
@@ -120,29 +129,51 @@ std::string SecurityManager::compute_sha256_hex(const std::string& input) {
     size_t length = 0;
     // "" if it cannot be computed, which verify_password never accepts
     if (psa_hash_compute(PSA_ALG_SHA_256, reinterpret_cast<const uint8_t*>(input.data()), input.size(), hash, sizeof(hash), &length) != PSA_SUCCESS) return "";
+    return to_hex(hash, sizeof(hash));
+}
 
-    std::ostringstream oss;
-    for (int i = 0; i < 32; i++) {
-        oss << std::hex << std::setw(2) << std::setfill('0') << (int)hash[i];
-    }
-    return oss.str();
+static constexpr int64_t HASH_TIME_US = 300000; // what one password check may take on this chip
+static constexpr uint32_t MIN_ROUNDS = 1000, MAX_ROUNDS = 200000;
+
+// "" if it cannot be computed
+static std::string slow_hash(const std::string& password, const std::string& salt, uint32_t rounds) {
+    if (password.empty() || rounds < 1 || rounds > MAX_ROUNDS) return "";
+    uint8_t key[32];
+    psa_key_derivation_operation_t op = PSA_KEY_DERIVATION_OPERATION_INIT;
+    const bool ok =
+        psa_key_derivation_setup(&op, PSA_ALG_PBKDF2_HMAC(PSA_ALG_SHA_256)) == PSA_SUCCESS &&
+        psa_key_derivation_input_integer(&op, PSA_KEY_DERIVATION_INPUT_COST, rounds) == PSA_SUCCESS &&
+        psa_key_derivation_input_bytes(&op, PSA_KEY_DERIVATION_INPUT_SALT, reinterpret_cast<const uint8_t*>(salt.data()), salt.size()) == PSA_SUCCESS &&
+        psa_key_derivation_input_bytes(&op, PSA_KEY_DERIVATION_INPUT_PASSWORD, reinterpret_cast<const uint8_t*>(password.data()), password.size()) == PSA_SUCCESS &&
+        psa_key_derivation_output_bytes(&op, key, sizeof(key)) == PSA_SUCCESS;
+    psa_key_derivation_abort(&op);
+    return ok ? SLOW_HASH + std::to_string(rounds) + ":" + to_hex(key, sizeof(key)) : "";
+}
+
+// A new image may still give way to the one before it, which might not know the slow hash
+static bool may_roll_back() {
+    esp_ota_img_states_t state;
+    return esp_ota_get_state_partition(esp_ota_get_running_partition(), &state) == ESP_OK && state == ESP_OTA_IMG_PENDING_VERIFY;
 }
 
 bool SecurityManager::hash_password(const std::string& password, std::string& salt, std::string& out_hash) {
-    if (salt.empty()) {
-        salt = generate_salt(8);
+    salt = generate_salt(32);
+    if (password == DEFAULT_PASSWORD) { // no secret: kept in the form load() recognises at once
+        out_hash = compute_sha256_hex(salt + password);
+        return !out_hash.empty();
     }
-    out_hash = compute_sha256_hex(salt + password);
-    return true;
+    const int64_t began = esp_timer_get_time();
+    if (slow_hash(password, salt, MIN_ROUNDS).empty()) return false;
+    const int64_t took = std::max<int64_t>(esp_timer_get_time() - began, 1);
+    out_hash = slow_hash(password, salt, std::clamp<int64_t>(MIN_ROUNDS * HASH_TIME_US / took, MIN_ROUNDS, MAX_ROUNDS));
+    return !out_hash.empty();
 }
 
 bool SecurityManager::verify_password(const std::string& password, const std::string& salt, const std::string& expected_hash) {
-    std::string computed = compute_sha256_hex(salt + password);
-    std::string h1 = computed;
-    std::string h2 = expected_hash;
-    std::transform(h1.begin(), h1.end(), h1.begin(), ::tolower);
-    std::transform(h2.begin(), h2.end(), h2.begin(), ::tolower);
-    return !h1.empty() && h1 == h2;
+    const std::string computed = is_slow_hash(expected_hash)
+        ? slow_hash(password, salt, strtoul(expected_hash.c_str() + strlen(SLOW_HASH), nullptr, 10))
+        : compute_sha256_hex(salt + password);
+    return !computed.empty() && strcasecmp(computed.c_str(), expected_hash.c_str()) == 0;
 }
 
 UserAccount* SecurityManager::find_user_by_name_locked(const std::string& username) {
@@ -223,10 +254,13 @@ std::pair<bool, std::string> SecurityManager::irc_login(const std::string& netwo
         return refuse("Login failed: Account not found.");
     }
 
-    if (!verify_password(password, target->salt, target->password_hash)) {
-        lock.unlock();
-        return refuse("Login failed: Incorrect password.");
-    }
+    const std::string name = target->username;
+    lock.unlock(); // checking takes a while
+    UserAccount checked;
+    if (!authenticate(name, password, checked)) return refuse("Login failed: Incorrect password.");
+    lock.lock();
+    target = find_user_by_name_locked(name);
+    if (!target || target->password_hash != checked.password_hash) return {false, "Login failed: the account has just changed."};
 
     if (target->default_password) {
         return {false, "Login refused: change the default password in the web panel first."};
@@ -360,11 +394,27 @@ bool SecurityManager::has_owner_session(const std::string& network, const std::s
 }
 
 bool SecurityManager::authenticate(const std::string& username, const std::string& password, UserAccount& out_user) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    UserAccount seen, stronger;
+    {
+        std::lock_guard<std::mutex> lock(mutex_);
+        UserAccount* u = find_user_by_name_locked(username);
+        if (!u) return false;
+        seen = *u;
+    }
+    // hashing is slow on purpose: never under the lock, which every IRC line needs
+    if (!verify_password(password, seen.salt, seen.password_hash)) return false;
+    const bool upgrade = !is_slow_hash(seen.password_hash) && !seen.default_password && !may_roll_back() &&
+                         hash_password(password, stronger.salt, stronger.password_hash);
+
+    std::unique_lock<std::mutex> lock(mutex_);
     UserAccount* u = find_user_by_name_locked(username);
-    if (!u) return false;
-    if (!verify_password(password, u->salt, u->password_hash)) return false;
+    if (!u || u->password_hash != seen.password_hash) return false; // changed meanwhile
+    if (upgrade) {
+        u->salt = stronger.salt;
+        u->password_hash = stronger.password_hash;
+    }
     out_user = *u;
+    if (upgrade && !persist_users(lock)) ESP_LOGW(TAG, "The stronger password hash of %s is not stored yet", out_user.username.c_str());
     return true;
 }
 
@@ -512,7 +562,10 @@ std::pair<bool, std::string> SecurityManager::add_or_update_user(const std::stri
         if (get_role_level(r.second) == 0) return {false, "Unknown role '" + r.second + "'."};
     }
 
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::string salt, hash;
+    if (!password.empty() && !hash_password(password, salt, hash)) return {false, "Could not hash the password."};
+
+    std::unique_lock<std::mutex> lock(mutex_);
     UserAccount* u = find_user_by_name_locked(username);
     const bool is_new = !u;
     if (u) {
@@ -522,8 +575,8 @@ std::pair<bool, std::string> SecurityManager::add_or_update_user(const std::stri
             return {false, "At least one owner account is required."};
         }
         if (!password.empty()) {
-            u->salt = generate_salt(8);
-            hash_password(password, u->salt, u->password_hash);
+            u->salt = salt;
+            u->password_hash = hash;
             u->default_password = false;
             end_sessions_locked(u->username, keep_token);
         }
@@ -536,15 +589,15 @@ std::pair<bool, std::string> SecurityManager::add_or_update_user(const std::stri
         if (password.empty()) return {false, "A password is required for a new account."};
         UserAccount nu;
         nu.username = username;
-        nu.salt = generate_salt(8);
-        hash_password(password, nu.salt, nu.password_hash);
+        nu.salt = salt;
+        nu.password_hash = hash;
         nu.global_role = global_role.empty() ? "user" : global_role;
         nu.channel_roles = channel_roles;
         nu.hostmasks = hostmasks.empty() ? std::vector<std::string>{"*!*@*"} : hostmasks;
         if (accounts) nu.accounts = *accounts;
         users_.push_back(nu);
     }
-    if (!persist_users()) return {false, "Could not save to flash."};
+    if (!persist_users(lock)) return {false, "Could not save to flash."};
     return {true, "User '" + username + (is_new ? "' created." : "' updated.")};
 }
 
@@ -560,7 +613,7 @@ std::pair<bool, std::string> SecurityManager::set_password(const std::string& us
 }
 
 bool SecurityManager::remove_user(const std::string& username, std::string& out_msg) {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::unique_lock<std::mutex> lock(mutex_);
     std::string u_lower = username;
     std::transform(u_lower.begin(), u_lower.end(), u_lower.begin(), ::tolower);
 
@@ -574,7 +627,7 @@ bool SecurityManager::remove_user(const std::string& username, std::string& out_
             }
             end_sessions_locked(it->username);
             users_.erase(it);
-            if (!persist_users()) {
+            if (!persist_users(lock)) {
                 out_msg = "Could not save to flash.";
                 return false;
             }
@@ -587,11 +640,10 @@ bool SecurityManager::remove_user(const std::string& username, std::string& out_
 }
 
 std::string SecurityManager::reset_owner_passwords() {
-    std::lock_guard<std::mutex> lock(mutex_);
+    std::unique_lock<std::mutex> lock(mutex_);
     std::string names;
     for (auto& u : users_) {
         if (get_role_level(u.global_role) < get_role_level("owner")) continue;
-        u.salt = generate_salt(8);
         hash_password(DEFAULT_PASSWORD, u.salt, u.password_hash);
         u.default_password = true;
         end_sessions_locked(u.username);
@@ -599,7 +651,7 @@ std::string SecurityManager::reset_owner_passwords() {
     }
     logins_ = LoginGuard(); // a forgotten password has usually been tried a few times
     // in effect from here on; a write that fails is tried again, and reported, by the main loop
-    if (!names.empty()) persist_users();
+    if (!names.empty()) persist_users(lock);
     return names;
 }
 
@@ -608,7 +660,7 @@ std::vector<UserAccount> SecurityManager::list_users() {
     return users_;
 }
 
-bool SecurityManager::persist_users() {
+bool SecurityManager::persist_users(std::unique_lock<std::mutex>& lock) {
     cJSON* arr = cJSON_CreateArray();
     for (const auto& u : users_) {
         cJSON* obj = cJSON_CreateObject();
@@ -636,5 +688,7 @@ bool SecurityManager::persist_users() {
 
         cJSON_AddItemToArray(arr, obj);
     }
-    return config_mgr_.set_item("users", arr) && config_mgr_.save();
+    const bool stored = config_mgr_.set_item("users", arr);
+    lock.unlock();
+    return stored && config_mgr_.save();
 }

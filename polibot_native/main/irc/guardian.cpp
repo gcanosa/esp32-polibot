@@ -96,8 +96,8 @@ void GuardianEngine::load_rules() {
                         cJSON* off = cJSON_GetObjectItemCaseSensitive(dyn, "offset");
                         cJSON* ml = cJSON_GetObjectItemCaseSensitive(dyn, "min_limit");
                         cfg.dynamic_limit.enabled = en ? cJSON_IsTrue(en) : true;
-                        cfg.dynamic_limit.offset = off ? off->valueint : 3;
-                        cfg.dynamic_limit.min_limit = ml ? ml->valueint : 5;
+                        cfg.dynamic_limit.offset = cJSON_IsNumber(off) ? limit_slots(off) : 3;
+                        cfg.dynamic_limit.min_limit = cJSON_IsNumber(ml) ? limit_slots(ml) : 5;
                     }
 
                     cJSON* em = cJSON_GetObjectItemCaseSensitive(ch, "entrymsg");
@@ -188,7 +188,7 @@ std::shared_ptr<const FilterRules> GuardianEngine::filters(const std::string& ne
     return filters_locked(network, channel);
 }
 
-void GuardianEngine::save_channel_config(const std::string& network, const std::string& channel, const ChannelGuardianConfig& cfg) {
+bool GuardianEngine::save_channel_config(const std::string& network, const std::string& channel, const ChannelGuardianConfig& cfg) {
     const std::string ch_lower = rules_key(network, channel);
 
     {
@@ -196,19 +196,6 @@ void GuardianEngine::save_channel_config(const std::string& network, const std::
         ChannelGuardianConfig& stored = channel_settings_[ch_lower];
         stored = cfg;
         stored.rules = channel_filters(*filters_, cfg.filters);
-    }
-
-    cJSON* root = config_mgr_.get_root();
-    if (!root) return;
-
-    // Detach: set_item() takes ownership, so the node must not stay linked into the temporary copy
-    cJSON* g = cJSON_DetachItemFromObjectCaseSensitive(root, "guardian");
-    cJSON_Delete(root);
-    if (!g) g = cJSON_CreateObject();
-    cJSON* chs = cJSON_GetObjectItemCaseSensitive(g, "channel_settings");
-    if (!chs) {
-        chs = cJSON_CreateObject();
-        cJSON_AddItemToObject(g, "channel_settings", chs);
     }
 
     cJSON* ch_obj = cJSON_CreateObject();
@@ -243,11 +230,15 @@ void GuardianEngine::save_channel_config(const std::string& network, const std::
     if (!cfg.mode_lock.empty()) cJSON_AddStringToObject(ch_obj, "mode_lock", cfg.mode_lock.c_str());
     if (!cfg.filters.empty()) cJSON_AddItemToObject(ch_obj, "filters", cJSON_Parse(cfg.filters.c_str()));
 
-    cJSON_DeleteItemFromObjectCaseSensitive(chs, ch_lower.c_str());
-    cJSON_AddItemToObject(chs, ch_lower.c_str(), ch_obj);
-
-    config_mgr_.set_item("guardian", g);
-    config_mgr_.save();
+    return config_mgr_.update([&](cJSON* root) {
+        cJSON* g = cJSON_GetObjectItemCaseSensitive(root, "guardian");
+        if (!g) g = cJSON_AddObjectToObject(root, "guardian");
+        cJSON* chs = cJSON_GetObjectItemCaseSensitive(g, "channel_settings");
+        if (!chs) chs = cJSON_AddObjectToObject(g, "channel_settings");
+        cJSON_DeleteItemFromObjectCaseSensitive(chs, ch_lower.c_str());
+        cJSON_AddItemToObject(chs, ch_lower.c_str(), ch_obj);
+        return true;
+    });
 }
 
 AutoModeRules GuardianEngine::auto_modes(const std::string& network, const std::string& channel) {
@@ -318,6 +309,7 @@ static bool save_akicks(ConfigManager& config_mgr, const std::vector<AkickEntry>
 }
 
 bool GuardianEngine::add_akick(const AkickEntry& entry) {
+    std::lock_guard<std::mutex> saving(list_saving_);
     std::vector<AkickEntry> list = get_akicks();
     auto it = std::find_if(list.begin(), list.end(), [&](const AkickEntry& a) {
         return same(a.network, entry.network) && same(a.channel, entry.channel) && same(a.mask, entry.mask);
@@ -332,6 +324,7 @@ bool GuardianEngine::add_akick(const AkickEntry& entry) {
 }
 
 bool GuardianEngine::remove_akick(const std::string& network, const std::string& channel, const std::string& mask) {
+    std::lock_guard<std::mutex> saving(list_saving_);
     std::vector<AkickEntry> list = get_akicks();
     const size_t before = list.size();
     list.erase(std::remove_if(list.begin(), list.end(), [&](const AkickEntry& a) {
@@ -397,9 +390,11 @@ std::vector<GuardianAction> GuardianEngine::inspect_message(const std::string& n
         }
     }
 
+    const std::string text = plain_text(message);
+
     // 2. Anti-Badwords Check
     if (rules.words_enabled) {
-        const std::string msg_lower = irc_lower(message);
+        const std::string msg_lower = irc_lower(text);
 
         // the channel's own words after the global ones, neither list copied
         const ChannelGuardianConfig* stored = find_channel_locked(network, channel);
@@ -437,7 +432,7 @@ std::vector<GuardianAction> GuardianEngine::inspect_message(const std::string& n
     if (rules.caps_enabled) {
         size_t letters = 0;
         size_t caps = 0;
-        for (char c : message) {
+        for (char c : text) {
             if (std::isalpha((unsigned char)c)) {
                 letters++;
                 if (std::isupper((unsigned char)c)) {

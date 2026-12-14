@@ -205,9 +205,8 @@ bool IRCClient::channel_command(Command& c) {
 
     if (cmd == "rehash") {
         if (!allowed(c, "admin")) return true;
-        config_mgr_.rehash();
-        c.audit = true;
-        send_privmsg(c.reply_to, "Configuration successfully rehashed from flash!");
+        c.audit = config_mgr_.rehash();
+        send_privmsg(c.reply_to, c.audit ? "Configuration successfully rehashed from flash!" : "Could not read the configuration from flash.");
         return true;
     }
     return false;

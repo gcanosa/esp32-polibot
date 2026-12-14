@@ -50,7 +50,7 @@ std::string GuardianEngine::add_access(const std::string& network, const std::st
     const std::string problem = access_problem(who);
     if (!problem.empty()) return problem;
     if (!is_channel_name(channel) || !is_list_mode(mode)) return "Name a channel and one of operator, half-operator, voice or exemption.";
-    std::lock_guard<std::mutex> saving(access_saving_);
+    std::lock_guard<std::mutex> saving(list_saving_);
     AccessList next;
     {
         std::lock_guard<std::mutex> lock(mutex_);
@@ -66,7 +66,7 @@ std::string GuardianEngine::add_access(const std::string& network, const std::st
 }
 
 bool GuardianEngine::remove_access(const std::string& network, const std::string& channel, char mode, const std::string& who) {
-    std::lock_guard<std::mutex> saving(access_saving_);
+    std::lock_guard<std::mutex> saving(list_saving_);
     AccessList next;
     {
         std::lock_guard<std::mutex> lock(mutex_);

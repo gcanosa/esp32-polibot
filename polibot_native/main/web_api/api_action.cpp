@@ -28,8 +28,7 @@ esp_err_t WebServer::api_action_handler(httpd_req_t* req) {
     if (action == "test_alert") {
         cJSON_Delete(p);
         if (user_level < get_role_level("admin")) return send_message(req, 403, "Administrator permission required.");
-        const std::string& url = g_settings.get()->alert_url;
-        if (url.empty()) return send_message(req, 400, "Save an alert address first.");
+        if (g_settings.get()->alert_url.empty()) return send_message(req, 400, "Save an alert address first.");
         alert("Test alert, asked for by " + user.username + ".");
         return send_message(req, 200, "Test alert queued: the event log says whether it arrived.");
     }
@@ -48,7 +47,10 @@ esp_err_t WebServer::api_action_handler(httpd_req_t* req) {
             return send_json(req, err, 403);
         }
         if (action == "rehash") {
-            g_config_mgr.rehash();
+            if (!g_config_mgr.rehash()) {
+                cJSON_Delete(p);
+                return send_message(req, 500, "Could not read the configuration from flash.");
+            }
         } else if (action == "reconnect") {
             cJSON* net_i = cJSON_GetObjectItemCaseSensitive(p, "network");
             auto client = (net_i && net_i->valuestring && net_i->valuestring[0]) ? g_irc_manager.find(net_i->valuestring) : nullptr;
@@ -58,6 +60,7 @@ esp_err_t WebServer::api_action_handler(httpd_req_t* req) {
             g_log_buffer.clear();
             g_log_buffer.log("Event log cleared by " + std::string(user.username) + ".");
         } else if (action == "reboot") {
+            send_message(req, 200, "Rebooting.");
             vTaskDelay(pdMS_TO_TICKS(1000));
             esp_restart();
         }
@@ -128,8 +131,8 @@ esp_err_t WebServer::api_action_handler(httpd_req_t* req) {
                     cJSON* off = cJSON_GetObjectItemCaseSensitive(dyn, "offset");
                     cJSON* ml = cJSON_GetObjectItemCaseSensitive(dyn, "min_limit");
                     if (en) cfg.dynamic_limit.enabled = cJSON_IsTrue(en);
-                    if (off) cfg.dynamic_limit.offset = off->valueint;
-                    if (ml) cfg.dynamic_limit.min_limit = ml->valueint;
+                    if (cJSON_IsNumber(off)) cfg.dynamic_limit.offset = limit_slots(off);
+                    if (cJSON_IsNumber(ml)) cfg.dynamic_limit.min_limit = limit_slots(ml);
                 }
                 cJSON* em = cJSON_GetObjectItemCaseSensitive(c_obj, "entrymsg");
                 if (em) {
@@ -181,10 +184,14 @@ esp_err_t WebServer::api_action_handler(httpd_req_t* req) {
                 cJSON* filters = cJSON_GetObjectItemCaseSensitive(c_obj, "filters"); // {} = all as the general settings say
                 if (admin && cJSON_IsObject(filters)) cfg.filters = clean_filters(filters);
 
-                g_guardian.save_channel_config(net, ch, cfg);
+                const bool saved = g_guardian.save_channel_config(net, ch, cfg);
                 client->check_and_update_dynamic_limit(ch);
                 client->review_modes(ch);
                 client->enforce_locks(ch);
+                if (!saved) {
+                    cJSON_Delete(p);
+                    return send_message(req, 500, "Could not save to flash.");
+                }
             }
         }
         cJSON_Delete(p);

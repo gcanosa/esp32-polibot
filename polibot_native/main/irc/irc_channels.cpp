@@ -1,6 +1,7 @@
 // IRCClient: who is where, kept up to date from the server
 #include "irc_client.h"
 #include "irc_internal.h"
+#include "bot_memory.h"
 #include "mode_lock.h"
 #include <cstring>
 
@@ -395,6 +396,8 @@ void IRCClient::on_mode(const std::string& channel, const std::vector<std::strin
                 it->second.moderated = change.add;
             } else if (!change.add && (change.mode == 'b' || change.mode == 'q')) {
                 note_listed_ban(it->second, change, by);
+                // the bot forgets its own when it lifts them; the echo may come after it has set the same one again
+                if (!same(by, me)) g_memory.bans.remove(name_, channel, std::string("+") + change.mode + " " + change.param);
             } else if (change.add && (change.mode == 'b' || change.mode == 'q') && !change.param.empty()) {
                 note_listed_ban(it->second, change, by);
                 const bool by_account = change.param.find_first_of("!@") == std::string::npos;
